@@ -43,7 +43,7 @@ falls back to the defaults and the reason is logged on the page console. Changes
 | `colorShift`, `saturation`, `brightness`, `vignette` | 1.0 | Colour grading. |
 | `paletteSeconds`, `morphSeconds` | 150, 40 | Palette dwell time and cross-fade. |
 | `palettes` | `[]` (all) | Names of built-ins and/or `{ "name": "...", "colors": ["#hex", ...] }` objects. |
-| `bubbles.*` | see file | Soap bubbles (v3): `count`, `everySeconds`, `size`, `life`, `rise`, `thickness`, `opacity` (crisp rim), `lens` (refraction), `ink` (how much the rim bleeds into the fluid), `pop` (share that pop instead of fading). |
+| `bubbles.*` | see file | Soap bubbles (v3): `count`, `everySeconds`, `size`, `life`, `rise`, `thickness`, `opacity` (crisp rim), `lens` (refraction), `ink` (how much the rim bleeds into the fluid), `pop` (share that pop instead of fading), `bigShare` and `bigSize` (some bubbles grow big). |
 | `mystify.*` | see file | Mystify-style polygons (off by default since 1.3): count, points, speed, trail, line width, overlay opacity, ink (how much they bleed into the fluid). |
 | `eruptions.*` | see file | Eruptions (v2): `everySeconds`, `intensity`, `duration`, `symmetry` (kaleidoscope folds in the bloom), `breakthroughEverySeconds` and `breakthroughSeconds` (whole-screen kaleidoscope, 0 = off), `takeoverEverySeconds` and `takeoverSeconds` (a drop that swallows the whole picture and brings the next palette, 0 = off). |
 
@@ -67,4 +67,4 @@ One key sequence is not in the hint. The source says where it was forged.
 * Requires the WebView2 Runtime. Built into Windows 11; on Windows 10 it comes with Edge/Office, or install the Evergreen bootstrapper.
 * If Windows starts the screensaver on the secure (Winlogon) desktop, i.e. the machine is already locked, WebView2 may refuse to start. The host then exits cleanly and logs to `%LOCALAPPDATA%\AcidFlow\AcidFlow.log`; Windows simply shows the lock screen.
 * A screen saver enforced by GPO/Intune under `HKCU\Software\Policies` overrides the per-user registration.
-* The current `.scr` (1.3.3) was built on Windows with `src\build.ps1` (csc.exe from .NET Framework 4.8).
+* The current `.scr` (1.3.4) was built on Windows with `src\build.ps1` (csc.exe from .NET Framework 4.8).

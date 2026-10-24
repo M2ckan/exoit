@@ -38,6 +38,8 @@
     "lens": 1.0,            // refraction inside the bubble (0 = flat)
     "ink": 1.0,             // how strongly the rim bleeds into the fluid (0 = off)
     "pop": 0.5,             // share of bubbles that pop instead of fading out (0..1)
+    "bigShare": 0.2,        // share of bubbles that grow big (0..1)
+    "bigSize": 4.5,         // how big, as a multiple of a normal bubble (1.5..6)
   },
 
   // Mystify-style line shapes that drift through the picture and bleed into the fluid (off by default since 1.3)

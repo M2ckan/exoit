@@ -328,7 +328,8 @@ void main() {
     float bulge = nr * nr * nr;
     uv -= (d / bAsp) * 0.18 * uBubLens * bulge * inside * al;
     // thin fresnel rim: thickness relative to the bubble, never thinner than about 1.5 px
-    float w = max(0.028 * uBubThick, 1.6 / (uRes.y * max(R, 1e-3)));
+    float pxR = uRes.y * max(R, 1e-3);
+    float w = clamp(0.028 * uBubThick, 1.6 / pxR, 4.0 * uBubThick / pxR);   // 1.6..4 px: the big ones stay thin too
     float rim = exp(-pow((nr - 0.985) / w, 2.0));
     rim += 0.25 * exp(-pow((nr - 0.96) / (w * 3.5), 2.0)) * (1.0 - smoothstep(0.98, 1.02, nr));   // a whisper of film just inside
     // iridescence: the palette runs around the circumference and slowly turns
@@ -422,6 +423,8 @@ function acidMain() {
       lens: 1.0,             // refraction inside the bubble (0 = flat)
       ink: 1.0,              // how strongly the rim bleeds into the fluid (0 = off)
       pop: 0.5,              // share of bubbles that pop instead of fading out, 0..1
+      bigShare: 0.2,         // share of bubbles that grow big, 0..1
+      bigSize: 4.5,          // how big, as a multiple of a normal bubble (1.5..6)
     },
     mystify: {
       enabled: false,
@@ -789,6 +792,8 @@ function acidMain() {
     lens: clamp(num(S.bubbles.lens, 1), 0, 3),
     ink: clamp(num(S.bubbles.ink, 1), 0, 3),
     pop: clamp(num(S.bubbles.pop, 0.5), 0, 1),
+    bigShare: clamp(num(S.bubbles.bigShare, 0.2), 0, 1),
+    bigSize: clamp(num(S.bubbles.bigSize, 4.5), 1.5, 6),
   };
   const MAX_BUB = 16;
   const bubbles = [];
@@ -796,15 +801,17 @@ function acidMain() {
   let nextBubble = BB.enabled ? state.simTime + 1.5 + Math.random() * BB.every : Infinity;
   const POP_SECONDS = 0.45;
 
-  function spawnBubble() {
+  function spawnBubble(forceBig) {
     if (bubbles.length >= BB.count) return;
-    const R = 0.07 * BB.size * rnd(0.45, 1.5);          // radius in height units
+    // most bubbles are small to medium; a share of them grow big, slowly, and live longer
+    const big = forceBig === true || (forceBig !== false && Math.random() < BB.bigShare);
+    const R = 0.07 * BB.size * (big ? rnd(2.2, BB.bigSize) : rnd(0.4, 1.2));   // radius in height units
     bubbles.push({
-      x: rnd(0.06, 0.94), y: rnd(0.04, 0.80), R,
-      t0: state.simTime, dur: BB.life * rnd(0.7, 1.3),
+      x: rnd(0.06, 0.94), y: big ? rnd(0.0, 0.45) : rnd(0.04, 0.80), R,
+      t0: state.simTime, dur: BB.life * rnd(0.7, 1.3) * (big ? 1.6 : 1), big,
       hue: Math.random(), rot: rnd(0, 1), rotSpeed: rnd(0.01, 0.03) * (Math.random() < 0.5 ? -1 : 1),
       ph: rnd(0, 6.283), wob: rnd(0.35, 0.8),
-      vy: 0.010 * BB.rise * rnd(0.7, 1.4) * Math.sqrt(R / 0.07),   // bigger bubbles rise a little faster
+      vy: 0.010 * BB.rise * rnd(0.7, 1.4) * (big ? 0.55 : Math.sqrt(R / 0.07)),   // medium ones rise a little faster than small, the big ones drift
       pops: Math.random() < BB.pop,
     });
   }
@@ -821,7 +828,7 @@ function acidMain() {
       b.y += b.vy * dt;
       b.x += 0.006 * Math.sin(T * b.wob + b.ph) * dt / Math.max(aspect, 0.5);
       // envelope: well up over the first fifth, then hold, then fade over the last fifth or pop in under half a second
-      const grow = smooth(clamp(age / (0.2 * b.dur), 0, 1));
+      const grow = smooth(clamp(age / ((b.big ? 0.35 : 0.2) * b.dur), 0, 1));   // the big ones take their time to swell
       let alpha = grow, pop = 0, R = b.R * (0.35 + 0.65 * grow);
       if (b.pops) {
         if (left < POP_SECONDS) { const k = clamp(left / POP_SECONDS, 0, 1); pop = 1 - k; alpha = k * k; R = b.R * (1 + 0.12 * pop); }
