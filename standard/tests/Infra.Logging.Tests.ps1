@@ -4,13 +4,15 @@ BeforeAll {
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Infra.Compliance') } |
         Select-Object -First 1
     $script:Template = Join-Path $script:ComplianceRoot 'Templates\Infra.Logging.v1.ps1'
+    $script:PublicLayout = -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\repotools\Compliance\Infra.Compliance'))
     $script:SharedHelper = Join-Path $PSScriptRoot '..\..\src\Utilities\Common\Logging.ps1'
     Import-Module (Join-Path $script:ComplianceRoot 'Infra.Compliance\Infra.Compliance.psd1') -Force
 }
 
 Describe 'Infra.Logging generated outputs' {
 
-    It 'src/Utilities/Common/Logging.ps1 carries the template body unchanged' -Skip:(-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\src\Utilities\Common\Logging.ps1'))) {
+    It 'src/Utilities/Common/Logging.ps1 carries the template body unchanged' {
+        if ($script:PublicLayout) { Set-ItResult -Skipped -Because 'needs the private repository''s shared logging helper'; return }
         # The standard says the shared helper is generated from the template so the two
         # delivery paths cannot drift. Nothing enforces that at build time, so this does.
         $helper = Get-Content -LiteralPath $script:SharedHelper -Raw
@@ -20,7 +22,8 @@ Describe 'Infra.Logging generated outputs' {
         Get-LoggingBodyHash -Body $body | Should -Be (Get-LoggingContract).Hash
     }
 
-    It 'the shared helper declares the contract version the module reports' -Skip:(-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\src\Utilities\Common\Logging.ps1'))) {
+    It 'the shared helper declares the contract version the module reports' {
+        if ($script:PublicLayout) { Set-ItResult -Skipped -Because 'needs the private repository''s shared logging helper'; return }
         (Get-Content -LiteralPath $script:SharedHelper -Raw) |
             Should -Match ('Contract:\s+Infra\.Logging ' + [regex]::Escape((Get-LoggingContract).Version))
     }

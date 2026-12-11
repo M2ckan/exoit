@@ -1,4 +1,5 @@
 BeforeAll {
+    $script:PublicLayout = -not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\repotools\Compliance\Infra.Compliance'))
     $script:ComplianceRoot = @('..\..\repotools\Compliance', '..\Compliance') |
         ForEach-Object { Join-Path $PSScriptRoot $_ } |
         Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Infra.Compliance') } |
@@ -90,7 +91,8 @@ Describe 'Get-ComplianceTarget against this repository' {
 
     BeforeAll { $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
 
-    It 'excludes every submodule declared in .gitmodules' -Skip:(-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\.gitmodules'))) {
+    It 'excludes every submodule declared in .gitmodules' {
+        if ($script:PublicLayout) { Set-ItResult -Skipped -Because 'needs the private repository''s .gitmodules'; return }
         $declared = Get-Content -LiteralPath (Join-Path $script:RepoRoot '.gitmodules') |
             Where-Object { $_ -match '^\s*path\s*=\s*(\S+)' } |
             ForEach-Object { $Matches[1] -replace '/', '\' }
@@ -104,7 +106,8 @@ Describe 'Get-ComplianceTarget against this repository' {
         }
     }
 
-    It 'grades the Onboarding module scripts' -Skip:(-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot '..\..\src\M365\Onboarding'))) {
+    It 'grades the Onboarding module scripts' {
+        if ($script:PublicLayout) { Set-ItResult -Skipped -Because 'needs the private repository''s onboarding module folder'; return }
         $target = Get-ComplianceTarget -RepoRoot $script:RepoRoot -Path 'src\M365\Onboarding'
         $target.Files.Name | Should -Contain 'Set-ConditionalAccessBaseline.ps1'
     }
