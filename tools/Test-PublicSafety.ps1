@@ -20,14 +20,20 @@
     mode (the identity git would use for the next commit) and in -Range mode (every
     commit in the range).
 
-    Binary files are not scanned. Files with a guarded extension (scr, dll, exe, msi, msix,
-    msu, pfx, p12, cer, crt, der, jks, ppk) fail unless their repository-relative path is
-    listed in the file .publicsafety-allow at the repository root. (No line in this help
-    block may start with a dot: the help parser would read it as a keyword and drop the topic.)
+    A hit prints file, line, rule and the matched text. For denylist rules the matched
+    text is masked to its first character, so the output can be logged without repeating
+    the private name; file and line say where it is.
 
-    The scanner fails closed: a missing denylist, a missing gitleaks or a git error is
-    exit code 2 and blocks like a hit. There is no bypass switch. Fix the finding, the
-    denylist or the pattern.
+    Text in UTF-16 or UTF-32 with a byte order mark is decoded and scanned. Other files with
+    a NUL byte in their first 8000 bytes are binary and are not scanned. Files with a guarded
+    extension (scr, dll, exe, msi, msix, msu, pfx, p12, cer, crt, der, jks, ppk) fail unless
+    their repository-relative path is listed in the file .publicsafety-allow at the
+    repository root. (No line in this help block may start with a dot: the help parser
+    would read it as a keyword and drop the topic.)
+
+    The scanner fails closed: a missing denylist, a missing gitleaks, a git error or any
+    other error while scanning is exit code 2 and blocks like a hit. There is no bypass
+    switch. Fix the finding, the denylist or the pattern.
 
 .PARAMETER Path
     One or more files or folders to scan. Folders are scanned recursively, .git excluded.
@@ -37,8 +43,12 @@
     plus the author and committer identity git would record.
 
 .PARAMETER Range
-    Scan the files changed, the commit messages and the identities in a revision range
-    such as origin/main..HEAD (pre-push). A plain revision scans everything reachable from it.
+    Scan every commit in a revision range such as origin/main..HEAD (pre-push) against its
+    first parent: each file the commit adds or changes, as it is in that commit, so a name
+    added in one commit and removed in a later one is still found. Plus the commit messages
+    and the identities. A plain revision scans every commit reachable from it, the root
+    commit included. A hit in a file is labelled with the short commit id, as
+    abc1234:path:line.
 
 .PARAMETER Text
     Scan a string, for example a commit message.
@@ -78,6 +88,13 @@
             Allow    = @('contoso.com', 'noreply@anthropic.com')
         }
     (The example network is a documentation range: the scanner scans its own help too.)
+
+    Words, Domains and Guids match whole: a letter or a digit on either side makes the
+    entry part of a longer name, a hyphen or an underscore does not. In Domains a hyphen
+    and an underscore are label characters, so a listed domain is not found inside a
+    longer label. A Hosts entry is a prefix: it must not follow a letter or a digit, and
+    anything may follow it, so SRV-CUSTA is found in SRV-CUSTA01 and SRV-CUSTAPC.
+    A Hosts entry must not end in a hyphen.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
@@ -111,9 +128,15 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 
+# Any error that is not handled is a failed scan, not a hit: exit 2, as the help promises.
+trap {
+    Write-Host "ERROR: Scanning failed: $($_.Exception.Message)" -ForegroundColor Red
+    exit 2
+}
+
 $script:EmptyTree = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 $script:GuardedExtensions = @('.scr', '.dll', '.exe', '.msi', '.msix', '.msu', '.pfx', '.p12', '.cer', '.crt', '.der', '.jks', '.ppk')
-$script:SkippedExtensions = @('.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.svg', '.woff', '.woff2', '.ttf', '.otf', '.pdf', '.zip', '.7z', '.intunewin')
+$script:SkippedExtensions = @('.png', '.jpg', '.jpeg', '.gif', '.ico', '.webp', '.woff', '.woff2', '.ttf', '.otf', '.pdf', '.zip', '.7z', '.intunewin')
 # Loopback, unspecified, broadcast, the documentation ranges, and the public resolvers that
 # appear in every connectivity check (Cloudflare, Google, Quad9).
 $script:ExemptIPv4 = @('^127\.', '^0\.0\.0\.0$', '^255\.255\.255\.255$', '^192\.0\.2\.', '^198\.51\.100\.', '^203\.0\.113\.',
@@ -158,19 +181,21 @@ function Get-DenylistRule {
     # A letter or a digit next to an entry makes it part of a longer name; a hyphen or an
     # underscore does not, so ACME is found in ACME-PC01 and acme_srv but not in ACMEVILLE.
     # A domain keeps the hyphen and underscore as label characters, so acme.example is not
-    # found in my-acme.example.
+    # found in my-acme.example. A host entry is a prefix: nothing after it is checked.
     $nameEdge = '[\p{L}\p{N}]'
     $sets = @(
-        @{ Name = 'Denylist.Word';   Items = $Denylist.Words;   Edge = $nameEdge }
-        @{ Name = 'Denylist.Domain'; Items = $Denylist.Domains; Edge = '[\w-]' }
-        @{ Name = 'Denylist.Host';   Items = $Denylist.Hosts;   Edge = $nameEdge }
-        @{ Name = 'Denylist.Guid';   Items = $Denylist.Guids;   Edge = $nameEdge }
+        @{ Name = 'Denylist.Word';   Items = $Denylist.Words;   Before = $nameEdge; After = $nameEdge }
+        @{ Name = 'Denylist.Domain'; Items = $Denylist.Domains; Before = '[\w-]';   After = '[\w-]' }
+        @{ Name = 'Denylist.Host';   Items = $Denylist.Hosts;   Before = $nameEdge; After = $null }
+        @{ Name = 'Denylist.Guid';   Items = $Denylist.Guids;   Before = $nameEdge; After = $nameEdge }
     )
     foreach ($set in $sets) {
         $items = @($set.Items | Where-Object { $_ })
         if ($items.Count -eq 0) { continue }
         $alternation = ($items | ForEach-Object { [regex]::Escape($_) }) -join '|'
-        $rules += New-Rule $set.Name "(?<!$($set.Edge))(?:$alternation)(?!$($set.Edge))"
+        $pattern = "(?<!$($set.Before))(?:$alternation)"
+        if ($set.After) { $pattern += "(?!$($set.After))" }
+        $rules += New-Rule $set.Name $pattern
     }
     return $rules
 }
@@ -278,14 +303,61 @@ function Find-Hit {
     return $hits
 }
 
-function Get-FileKind {
-    param([string]$RelativePath, [bool]$GitSaysBinary, [byte[]]$Head)
+function Get-ExtensionKind {
+    param([string]$RelativePath)
     $extension = [System.IO.Path]::GetExtension($RelativePath).ToLowerInvariant()
     if ($script:GuardedExtensions -contains $extension) { return 'guarded' }
     if ($script:SkippedExtensions -contains $extension) { return 'skip' }
-    if ($GitSaysBinary) { return 'skip' }
-    if ($null -ne $Head -and $Head -contains [byte]0) { return 'skip' }
+    return $null
+}
+
+function Test-WideTextBom {
+    param([byte[]]$Bytes)
+    if ($Bytes.Length -lt 2) { return $false }
+    # FF FE is UTF-16 LE (and the start of UTF-32 LE), FE FF is UTF-16 BE, 00 00 FE FF is UTF-32 BE.
+    if ($Bytes[0] -eq 0xFF -and $Bytes[1] -eq 0xFE) { return $true }
+    if ($Bytes[0] -eq 0xFE -and $Bytes[1] -eq 0xFF) { return $true }
+    if ($Bytes.Length -ge 4 -and $Bytes[0] -eq 0 -and $Bytes[1] -eq 0 -and $Bytes[2] -eq 0xFE -and $Bytes[3] -eq 0xFF) { return $true }
+    return $false
+}
+
+function Get-ContentKind {
+    param([byte[]]$Bytes)
+    if (Test-WideTextBom $Bytes) { return 'text' }
+    if ([Array]::IndexOf($Bytes, [byte]0, 0, [Math]::Min(8000, $Bytes.Length)) -ge 0) { return 'skip' }
     return 'text'
+}
+
+function ConvertTo-TextLine {
+    param([byte[]]$Bytes)
+    if ($Bytes.Length -eq 0) { return }
+    # The reader honours a UTF-8, UTF-16 or UTF-32 byte order mark and reads UTF-8 without one.
+    $reader = [System.IO.StreamReader]::new([System.IO.MemoryStream]::new($Bytes), [System.Text.UTF8Encoding]::new($false), $true)
+    try { $content = $reader.ReadToEnd() }
+    finally { $reader.Dispose() }
+    return $content -split "`r?`n"
+}
+
+function Get-GitBlob {
+    param([string]$Repository, [string]$Spec)
+    # Read the blob as bytes: PowerShell would decode native output as text and mangle UTF-16.
+    $info = [System.Diagnostics.ProcessStartInfo]::new('git')
+    foreach ($argument in @('-C', $Repository, 'cat-file', 'blob', $Spec)) { $info.ArgumentList.Add($argument) }
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.UseShellExecute = $false
+    $process = [System.Diagnostics.Process]::Start($info)
+    try {
+        $buffer = [System.IO.MemoryStream]::new()
+        $errorText = $process.StandardError.ReadToEndAsync()
+        $process.StandardOutput.BaseStream.CopyTo($buffer)
+        $process.WaitForExit()
+        $null = $errorText.Result
+        $code = $process.ExitCode
+    }
+    finally { $process.Dispose() }
+    if ($code -ne 0) { Stop-Scanner 2 "git cat-file blob $Spec failed in $Repository" }
+    return , $buffer.ToArray()
 }
 
 function Invoke-Gitleaks {
@@ -320,23 +392,10 @@ function Invoke-Gitleaks {
     }
 }
 
-function Get-GitLines {
-    param([string]$Repository, [string]$Spec)
-    $out = git -C $Repository -c core.quotepath=off show $Spec 2>$null
-    if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git show $Spec failed in $Repository" }
-    return @($out)
-}
-
-function Get-GitBinaryPath {
-    param([string]$Repository, [string[]]$DiffArguments)
-    $binary = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $out = git -C $Repository -c core.quotepath=off diff --numstat @DiffArguments 2>$null
-    if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git diff --numstat $($DiffArguments -join ' ') failed in $Repository" }
-    foreach ($line in @($out)) {
-        if ($line -match '^-\t-\t(.+)$') { $null = $binary.Add($Matches[1]) }
-    }
-    # The comma keeps PowerShell from unrolling an empty set into $null.
-    return , $binary
+function Hide-DenylistValue {
+    param([string]$Rule, [string]$Value)
+    if ($Rule -notlike 'Denylist.*' -or [string]::IsNullOrEmpty($Value)) { return $Value }
+    return $Value.Substring(0, 1) + ('*' * ($Value.Length - 1))
 }
 
 # ---------------------------------------------------------------------------------------
@@ -350,16 +409,28 @@ $hits = [System.Collections.Generic.List[object]]::new()
 $notScanned = [System.Collections.Generic.List[string]]::new()
 
 function Add-FileResult {
-    param([string]$Label, [string]$Kind, [string[]]$Lines)
+    param([string]$Label, [string]$RelativePath, [string]$Kind, [string[]]$Lines)
     switch ($Kind) {
         'text'    { foreach ($hit in (Find-Hit -Label $Label -Lines $Lines -Rules $rules -Denylist $denylist)) { $hits.Add($hit) } }
         'skip'    { $notScanned.Add($Label) }
         'guarded' {
-            $relative = $Label -replace '\\', '/'
+            $relative = $RelativePath -replace '\\', '/'
             if ($allowedBinaries -contains $relative) { $notScanned.Add("$Label (allowed)") }
             else { $hits.Add([pscustomobject]@{ Path = $Label; Line = 0; Rule = 'Binary'; Match = 'guarded extension, not in .publicsafety-allow' }) }
         }
     }
+}
+
+function Add-GitBlobResult {
+    param([string]$Label, [string]$RelativePath, [string]$Spec)
+    $kind = Get-ExtensionKind -RelativePath $RelativePath
+    $lines = @()
+    if (-not $kind) {
+        $bytes = Get-GitBlob -Repository $repository -Spec $Spec
+        $kind = Get-ContentKind -Bytes $bytes
+        if ($kind -eq 'text') { $lines = @(ConvertTo-TextLine -Bytes $bytes) }
+    }
+    Add-FileResult -Label $Label -RelativePath $RelativePath -Kind $kind -Lines $lines
 }
 
 function Add-TextResult {
@@ -376,15 +447,14 @@ switch ($PSCmdlet.ParameterSetName) {
                      else { @(Get-ChildItem -LiteralPath $entry -File -Recurse -Force | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }) }
             foreach ($file in $files) {
                 $label = [System.IO.Path]::GetRelativePath($repository, $file.FullName)
-                $stream = [System.IO.File]::OpenRead($file.FullName)
-                try {
-                    $head = [byte[]]::new([Math]::Min(8000, $stream.Length))
-                    $null = $stream.Read($head, 0, $head.Length)
+                $kind = Get-ExtensionKind -RelativePath $label
+                $lines = @()
+                if (-not $kind) {
+                    $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
+                    $kind = Get-ContentKind -Bytes $bytes
+                    if ($kind -eq 'text') { $lines = @(ConvertTo-TextLine -Bytes $bytes) }
                 }
-                finally { $stream.Dispose() }
-                $kind = Get-FileKind -RelativePath $label -GitSaysBinary $false -Head $head
-                $lines = if ($kind -eq 'text') { @(Get-Content -LiteralPath $file.FullName) } else { @() }
-                Add-FileResult -Label $label -Kind $kind -Lines $lines
+                Add-FileResult -Label $label -RelativePath $label -Kind $kind -Lines $lines
             }
             foreach ($hit in (Invoke-Gitleaks -Arguments @('dir', (Resolve-Path -LiteralPath $entry).Path))) { $hits.Add($hit) }
         }
@@ -392,12 +462,7 @@ switch ($PSCmdlet.ParameterSetName) {
     'Staged' {
         $names = @(git -C $repository -c core.quotepath=off diff --cached --name-only --diff-filter=ACMR 2>$null)
         if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git diff --cached failed in $repository" }
-        $binaries = Get-GitBinaryPath -Repository $repository -DiffArguments @('--cached', '--diff-filter=ACMR')
-        foreach ($name in $names) {
-            $kind = Get-FileKind -RelativePath $name -GitSaysBinary $binaries.Contains($name) -Head $null
-            $lines = if ($kind -eq 'text') { Get-GitLines -Repository $repository -Spec ":$name" } else { @() }
-            Add-FileResult -Label $name -Kind $kind -Lines $lines
-        }
+        foreach ($name in $names) { Add-GitBlobResult -Label $name -RelativePath $name -Spec ":$name" }
         $identity = @(
             (git -C $repository var GIT_AUTHOR_IDENT 2>$null)
             (git -C $repository var GIT_COMMITTER_IDENT 2>$null)
@@ -406,15 +471,18 @@ switch ($PSCmdlet.ParameterSetName) {
         foreach ($hit in (Invoke-Gitleaks -Arguments @('git', '--pre-commit', '--staged', $repository))) { $hits.Add($hit) }
     }
     'Range' {
-        if ($Range -match '\.\.') { $from, $to = $Range -split '\.{2,3}', 2 }
-        else { $from = $script:EmptyTree; $to = $Range }
-        $names = @(git -C $repository -c core.quotepath=off diff --name-only --diff-filter=ACMR $from $to 2>$null)
-        if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git diff $from $to failed in $repository. Fetch first if the remote commit is unknown locally." }
-        $binaries = Get-GitBinaryPath -Repository $repository -DiffArguments @('--diff-filter=ACMR', $from, $to)
-        foreach ($name in $names) {
-            $kind = Get-FileKind -RelativePath $name -GitSaysBinary $binaries.Contains($name) -Head $null
-            $lines = if ($kind -eq 'text') { Get-GitLines -Repository $repository -Spec "${to}:$name" } else { @() }
-            Add-FileResult -Label $name -Kind $kind -Lines $lines
+        # Every commit against its first parent, so content that a later commit in the range
+        # removes is still scanned. Each line: the commit, then its parents (none for a root).
+        $commits = @(git -C $repository rev-list --reverse --parents $Range 2>$null)
+        if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git rev-list $Range failed in $repository. Fetch first if the remote commit is unknown locally." }
+        foreach ($entry in $commits) {
+            $ids = @(([string]$entry).Trim() -split '\s+')
+            $commit = $ids[0]
+            $parent = if ($ids.Count -gt 1) { $ids[1] } else { $script:EmptyTree }
+            $names = @(git -C $repository -c core.quotepath=off diff --name-only --diff-filter=ACMR $parent $commit 2>$null)
+            if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git diff $parent $commit failed in $repository" }
+            $short = $commit.Substring(0, 7)
+            foreach ($name in $names) { Add-GitBlobResult -Label "${short}:$name" -RelativePath $name -Spec "${commit}:$name" }
         }
         $messages = @(git -C $repository log --format=%B $Range 2>$null)
         if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git log $Range failed in $repository" }
@@ -437,7 +505,7 @@ switch ($PSCmdlet.ParameterSetName) {
 }
 
 foreach ($hit in ($hits | Sort-Object Path, Line, Rule)) {
-    Write-Host ('{0}:{1}  {2}  {3}' -f $hit.Path, $hit.Line, $hit.Rule, $hit.Match) -ForegroundColor Yellow
+    Write-Host ('{0}:{1}  {2}  {3}' -f $hit.Path, $hit.Line, $hit.Rule, (Hide-DenylistValue -Rule $hit.Rule -Value $hit.Match)) -ForegroundColor Yellow
 }
 if ($notScanned.Count -gt 0) {
     Write-Host ('Not scanned (binary): {0}' -f ($notScanned -join ', ')) -ForegroundColor DarkGray
