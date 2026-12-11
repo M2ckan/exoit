@@ -26,7 +26,7 @@ BeforeDiscovery {
                 @{ Form = 'wrong'; Pattern = '^C:\\Users\\someone-else\\AppData\\Local$' }
                 @{ Form = 'right'; Pattern = '^%USERPROFILE%\\AppData\\Local$' }) }
         @{ File = '04-constrained-language.ps1'; WindowsOnly = $false; Rows = @(
-                @{ Form = 'wrong'; Pattern = '^error: MethodInvocationNotSupportedInConstrainedLanguage: ' }
+                @{ Form = 'wrong'; Pattern = '^error: MethodInvocationNotSupportedInConstrainedLanguage$' }
                 @{ Form = 'right'; Pattern = '^ok: 2$' }
                 @{ Form = 'boundary'; Pattern = '^ok: 1,2$' }) }
         @{ File = '05-alias-beats-function.ps1'; WindowsOnly = $false; Rows = @(
@@ -46,6 +46,9 @@ BeforeDiscovery {
             $pitfall + $engine + @{ OnWindows = $onWindows }
         }
     }
+    $leakCases = @($cases) + @(foreach ($engine in $engines) {
+            @{ File = 'Get-CountTable.ps1'; WindowsOnly = $false; Rows = @() } + $engine + @{ OnWindows = $onWindows }
+        })
 }
 
 BeforeAll {
@@ -93,7 +96,7 @@ Describe 'pitfall <File> in <Engine>' -ForEach $cases {
     }
 }
 
-Describe 'nothing is left in the calling session by <File> in <Engine>' -ForEach $cases {
+Describe 'nothing is left in the calling session by <File> in <Engine>' -ForEach $leakCases {
     BeforeAll {
         $script:skipReason = $null
         if (-not $Exe) { $script:skipReason = $Reason }
@@ -152,7 +155,7 @@ Describe 'nothing is left in the calling session by <File> in <Engine>' -ForEach
     }
 }
 
-Describe 'help of <File>' -ForEach ($pitfalls | ForEach-Object { @{ File = $_.File } }) {
+Describe 'help of <File>' -ForEach (@($pitfalls | ForEach-Object { @{ File = $_.File } }) + @(@{ File = 'Get-CountTable.ps1' })) {
     BeforeAll { $script:text = Get-Content -Path (Join-Path $PSScriptRoot $File) -Raw }
     It 'has .SYNOPSIS, .DESCRIPTION and .NOTES with author and Verified line' {
         $script:text | Should -Match '(?m)^\.SYNOPSIS'
@@ -218,9 +221,48 @@ Describe 'Constrained Language Mode boundary in <Engine>' -ForEach @(
     }
 }
 
-Describe 'strict mode and the verdict functions of 06 in <Engine>' -ForEach @(
-    @{ Engine = 'pwsh'; Exe = (Get-Process -Id $PID).Path; Reason = ''; ScalarCountThrows = $false }
-    @{ Engine = 'powershell.exe 5.1'; Exe = $windowsPowerShell; Reason = 'Windows PowerShell 5.1 (powershell.exe) is not available on this machine'; ScalarCountThrows = $true }
+Describe 'what .Count returns under each strict mode in <Engine>' -ForEach @(
+    @{ Engine = 'pwsh'; Exe = (Get-Process -Id $PID).Path; Reason = '' }
+    @{ Engine = 'powershell.exe 5.1'; Exe = $windowsPowerShell; Reason = 'Windows PowerShell 5.1 (powershell.exe) is not available on this machine' }
+) {
+    BeforeAll {
+        $script:skipReason = $null
+        if (-not $Exe) { $script:skipReason = $Reason }
+        else {
+            $script:run = Invoke-PitfallScript -Exe $Exe -Path (Join-Path $PSScriptRoot 'Get-CountTable.ps1')
+            $script:cells = @(ConvertFrom-Json -InputObject $script:run.Text -ErrorAction SilentlyContinue)
+        }
+    }
+    It 'measures every expression in every mode' {
+        if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
+        $script:run.ExitCode | Should -Be 0
+        $script:cells.Count | Should -Be 40
+    }
+    # Each row: the expected result for strict mode off or 1.0, then for 2.0, 3.0 and Latest (the measured table in README.md).
+    It '<Expression> gives the measured result in every mode' -ForEach @(
+        @{ Expression = '$null.Count'; Pwsh = @('0', 'THROWS PropertyNotFoundStrict'); Ps51 = @('0', 'THROWS PropertyNotFoundStrict') }
+        @{ Expression = '$null.Findings.Count'; Pwsh = @('0', 'THROWS PropertyNotFoundStrict'); Ps51 = @('0', 'THROWS PropertyNotFoundStrict') }
+        @{ Expression = '@($null).Count'; Pwsh = @('1', '1'); Ps51 = @('1', '1') }
+        @{ Expression = '(5).Count'; Pwsh = @('1', 'THROWS PropertyNotFoundStrict'); Ps51 = @('1', 'THROWS PropertyNotFoundStrict') }
+        @{ Expression = "'a'.Count"; Pwsh = @('1', 'THROWS PropertyNotFoundStrict'); Ps51 = @('1', 'THROWS PropertyNotFoundStrict') }
+        @{ Expression = 'single [pscustomobject]'; Pwsh = @('1', '1'); Ps51 = @('<null>', 'THROWS PropertyNotFoundStrict') }
+        @{ Expression = '@().Count'; Pwsh = @('0', '0'); Ps51 = @('0', '0') }
+        @{ Expression = '@(1, 2).Count'; Pwsh = @('2', '2'); Ps51 = @('2', '2') }
+    ) {
+        if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
+        $expected = if ($Engine -eq 'pwsh') { $Pwsh } else { $Ps51 }
+        foreach ($mode in 'Off', '1.0', '2.0', '3.0', 'Latest') {
+            $cell = @($script:cells | Where-Object { $_.Expression -eq $Expression -and $_.Mode -eq $mode })
+            $cell.Count | Should -Be 1
+            $want = if ($mode -in 'Off', '1.0') { $expected[0] } else { $expected[1] }
+            $cell[0].Result | Should -Be $want -Because "$Expression under strict mode $mode"
+        }
+    }
+}
+
+Describe 'the verdict functions of 06 under each strict mode in <Engine>' -ForEach @(
+    @{ Engine = 'pwsh'; Exe = (Get-Process -Id $PID).Path; Reason = ''; SingleObjectCountThrows = $false }
+    @{ Engine = 'powershell.exe 5.1'; Exe = $windowsPowerShell; Reason = 'Windows PowerShell 5.1 (powershell.exe) is not available on this machine'; SingleObjectCountThrows = $true }
 ) {
     BeforeAll {
         $script:skipReason = $null
@@ -233,13 +275,16 @@ Describe 'strict mode and the verdict functions of 06 in <Engine>' -ForEach @(
                 $functions = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
                 foreach ($function in $functions) { . ([scriptblock]::Create($function.Extent.Text)) }
                 $inputs = [ordered]@{
-                    null   = $null
-                    empty  = [pscustomobject]@{ Findings = @() }
-                    single = [pscustomobject]@{ Findings = [pscustomobject]@{ A = 1 } }
-                    two    = [pscustomobject]@{ Findings = @(1, 2) }
+                    null         = $null
+                    findingsnull = [pscustomobject]@{ Findings = $null }
+                    empty        = [pscustomobject]@{ Findings = @() }
+                    single       = [pscustomobject]@{ Findings = [pscustomobject]@{ A = 1 } }
+                    string       = [pscustomobject]@{ Findings = 'x' }
+                    int          = [pscustomobject]@{ Findings = 5 }
+                    two          = [pscustomobject]@{ Findings = @(1, 2) }
                 }
-                $rows = foreach ($version in '1.0', '2.0', '3.0', 'Latest') {
-                    Set-StrictMode -Version $version
+                $rows = foreach ($version in 'Off', '1.0', '2.0', '3.0', 'Latest') {
+                    if ($version -eq 'Off') { Set-StrictMode -Off } else { Set-StrictMode -Version $version }
                     foreach ($name in $inputs.Keys) {
                         foreach ($function in 'Get-WrongVerdict', 'Get-RightVerdict') {
                             $value = try { & $function $inputs[$name] } catch { 'THROWS ' + $_.FullyQualifiedErrorId }
@@ -260,29 +305,32 @@ Describe 'strict mode and the verdict functions of 06 in <Engine>' -ForEach @(
     It 'runs the probe' {
         if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
         $script:run.ExitCode | Should -Be 0
-        $script:table.Count | Should -Be 32
+        $script:table.Count | Should -Be 70
     }
-    It 'the wrong form on a null result says healthy under 1.0 and throws from 2.0' {
+    It 'the wrong form says healthy for a null result with strict mode off or 1.0 and throws from 2.0' {
         if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
-        Get-Result -Version '1.0' -Case 'null' -Function 'Get-WrongVerdict' | Should -Be 'healthy'
-        foreach ($version in '2.0', '3.0', 'Latest') {
-            Get-Result -Version $version -Case 'null' -Function 'Get-WrongVerdict' | Should -Be 'THROWS PropertyNotFoundStrict' -Because "strict $version"
+        foreach ($case in 'null', 'findingsnull') {
+            foreach ($version in 'Off', '1.0') { Get-Result -Version $version -Case $case -Function 'Get-WrongVerdict' | Should -Be 'healthy' -Because "$case, strict $version" }
+            foreach ($version in '2.0', '3.0', 'Latest') { Get-Result -Version $version -Case $case -Function 'Get-WrongVerdict' | Should -Be 'THROWS PropertyNotFoundStrict' -Because "$case, strict $version" }
         }
     }
-    It 'Count of a single object depends on the engine' {
+    It 'the wrong form throws from 2.0 for a single string or number in both engines, for a single object only in Windows PowerShell 5.1' {
         if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
-        foreach ($version in '2.0', '3.0', 'Latest') {
-            $expected = if ($ScalarCountThrows) { 'THROWS PropertyNotFoundStrict' } else { 'findings' }
-            Get-Result -Version $version -Case 'single' -Function 'Get-WrongVerdict' | Should -Be $expected -Because "strict $version"
+        foreach ($case in 'string', 'int', 'single') {
+            $throws = if ($case -eq 'single') { $SingleObjectCountThrows } else { $true }
+            foreach ($version in 'Off', '1.0', '2.0', '3.0', 'Latest') {
+                $expected = if ($throws -and $version -notin 'Off', '1.0') { 'THROWS PropertyNotFoundStrict' } else { 'findings' }
+                Get-Result -Version $version -Case $case -Function 'Get-WrongVerdict' | Should -Be $expected -Because "$case, strict $version"
+            }
         }
     }
-    It 'the right form gives the same, correct verdict in every mode' {
+    It 'the right form gives the right verdict in every mode for every input' {
         if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
-        foreach ($version in '1.0', '2.0', '3.0', 'Latest') {
-            Get-Result -Version $version -Case 'null' -Function 'Get-RightVerdict' | Should -Be 'checks failed' -Because "strict $version"
-            Get-Result -Version $version -Case 'empty' -Function 'Get-RightVerdict' | Should -Be 'healthy' -Because "strict $version"
-            Get-Result -Version $version -Case 'single' -Function 'Get-RightVerdict' | Should -Be 'findings' -Because "strict $version"
-            Get-Result -Version $version -Case 'two' -Function 'Get-RightVerdict' | Should -Be 'findings' -Because "strict $version"
+        $expected = [ordered]@{ null = 'checks failed'; findingsnull = 'healthy'; empty = 'healthy'; single = 'findings'; string = 'findings'; int = 'findings'; two = 'findings' }
+        foreach ($version in 'Off', '1.0', '2.0', '3.0', 'Latest') {
+            foreach ($case in $expected.Keys) {
+                Get-Result -Version $version -Case $case -Function 'Get-RightVerdict' | Should -Be $expected[$case] -Because "$case, strict $version"
+            }
         }
     }
 }

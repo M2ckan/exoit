@@ -16,10 +16,12 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\01-argumentlist-cast.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\01-argumentlist-cast.ps1
 ```
 
-`-ExecutionPolicy Bypass` applies to that one process only and changes nothing on the machine. It is
-there because a default Windows client has an effective execution policy of `Restricted`, which refuses
-to run any `.ps1` file. If the files came from a downloaded zip they carry a mark of the web and may also
-need `Get-ChildItem -Path . -Filter *.ps1 | Unblock-File` once.
+`-ExecutionPolicy Bypass` applies to that one process only, changes nothing on the machine, and does not
+override a policy set by Group Policy. It is there because a Windows client where no scope sets a policy
+has an effective policy of `Restricted`, which refuses to run any `.ps1` file (Microsoft Learn,
+about_Execution_Policies, "Undefined"); Windows PowerShell 5.1 and PowerShell 7 keep their policies
+separately, so check each with `Get-ExecutionPolicy -List`. If the files came from a downloaded zip they
+carry a mark of the web and may also need `Get-ChildItem -Path . -Filter *.ps1 | Unblock-File` once.
 
 ## Run the tests
 
@@ -77,15 +79,30 @@ names. The profile is simulated by defining the alias in a child scope of the sc
 read.
 
 **06 A null result reads as zero** (`06-null-count.ps1`, both engines). Without strict mode
-`$null.Findings.Count` is `0`, so `-eq 0` reports healthy when the check returned nothing. Observed in
-both engines: under `Set-StrictMode -Version 1.0` `$null.Count` is still `0`; from `2.0` (also `3.0` and
-`Latest`) it throws `PropertyNotFoundStrict`. `.Count` of a single object is `$null` in Windows PowerShell
-5.1 without strict mode and throws from `2.0`, but is `1` in PowerShell 7.6 in every mode. The right form
+`$null.Findings.Count` is `0`, so `-eq 0` reports healthy when the check returned nothing. The right form
 tests the result for `$null` first and counts the findings with
-`@($Result.Findings | Where-Object { $null -ne $_ })`; `@($null).Count` alone is `1`, so wrapping a null
-variable in `@()` is not enough. The tests run the verdict functions of the script under every strict mode
-in both engines.
+`@($Result.Findings | Where-Object { $null -ne $_ }).Count`; it gave the right verdict for a null result, a
+null `Findings`, an empty one, and one or several findings (an object, a string, a number) in every strict
+mode in both engines. `Get-CountTable.ps1` measures what `.Count` returns for eight expressions under strict
+mode off, 1.0, 2.0, 3.0 and Latest in the engine that runs it. The table below is its output from
+both engines on 2026-12-11; off and 1.0 gave the same result in every cell, and so did 2.0, 3.0 and
+Latest, so each pair of modes is one column. `Pitfalls.Tests.ps1` asserts every cell of the full table.
 
+| Expression | pwsh 7.6, strict off or 1.0 | pwsh 7.6, strict 2.0 or higher | Windows PowerShell 5.1, strict off or 1.0 | Windows PowerShell 5.1, strict 2.0 or higher |
+|---|---|---|---|---|
+| `$null.Count` | `0` | throws `PropertyNotFoundStrict` | `0` | throws `PropertyNotFoundStrict` |
+| `$null.Findings.Count` | `0` | throws `PropertyNotFoundStrict` | `0` | throws `PropertyNotFoundStrict` |
+| `@($null).Count` | `1` | `1` | `1` | `1` |
+| `(5).Count` | `1` | throws `PropertyNotFoundStrict` | `1` | throws `PropertyNotFoundStrict` |
+| `'a'.Count` | `1` | throws `PropertyNotFoundStrict` | `1` | throws `PropertyNotFoundStrict` |
+| `.Count` of a single `[pscustomobject]` | `1` | `1` | `$null` | throws `PropertyNotFoundStrict` |
+| `@().Count` | `0` | `0` | `0` | `0` |
+| `@(1, 2).Count` | `2` | `2` | `2` | `2` |
+
+So the wrong form reports healthy for a null result with strict mode off or 1.0; from 2.0 it throws for
+a null result and for a `Findings` value that is a single string or number in both engines, and for a single
+object only in Windows PowerShell 5.1. Wrapping a null variable in `@()` is not a fix: `@($null).Count` is
+`1`.
 ## Limits
 
 - 03 simulates the second user by changing the process environment; a real remoting session reads
@@ -94,5 +111,6 @@ in both engines.
   language mode.
 - 01 and 05 reproduce the parsing and resolution rules in one local process, not in a remote session or
   an actual profile.
+- 06 sets `result` to `null` to stand for a remote block that returned nothing; no remote call is made.
 - These are demonstrations that show wrong code on purpose, so they are outside the script standard's
   grading. The analyzer rules they trip on purpose are suppressed with a stated reason in the file.

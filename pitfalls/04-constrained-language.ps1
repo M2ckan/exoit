@@ -36,18 +36,16 @@
     scope, so nothing is left behind in the calling session, also when the script is dot-sourced.
 
 .EXAMPLE
-    pwsh -NoProfile -File .\04-constrained-language.ps1 | Format-List
+    pwsh -NoProfile -ExecutionPolicy Bypass -File .\04-constrained-language.ps1
 
-    Form  : wrong
-    Value : error: MethodInvocationNotSupportedInConstrainedLanguage: Cannot invoke method. Method invocation is supported only on core types in this language mode.
+    Form     Value
+    ----     -----
+    wrong    error: MethodInvocationNotSupportedInConstrainedLanguage
+    right    ok: 2
+    boundary ok: 1,2
 
-    Form  : right
-    Value : ok: 2
-
-    Form  : boundary
-    Value : ok: 1,2
-
-    The text after the error id is the localized message and differs on a non-English system.
+    The value of the wrong row is the error id, not the message, because the message is localized
+    and long.
 
 .LINK
     https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes
@@ -56,20 +54,23 @@
     Author:   Marcus Mattsson
     Verified: 2026-12-11, PowerShell 7.6.11, Windows 10.0.26300
     Verified: 2026-12-11, Windows PowerShell 5.1.26100.9711, Windows 10.0.26300
-    Output in both engines: wrong = 'error: MethodInvocationNotSupportedInConstrainedLanguage: Cannot
-    invoke method. Method invocation is supported only on core types in this language mode.',
+    Output in both engines: wrong = 'error: MethodInvocationNotSupportedInConstrainedLanguage',
     right = 'ok: 2', boundary = 'ok: 1,2'
 #>
 
 & {
     $engine = (Get-Process -Id $PID).Path
     $constrain = '$ExecutionContext.SessionState.LanguageMode = ''ConstrainedLanguage'';'
-    $catch = 'catch { "error: $($_.FullyQualifiedErrorId): $($_.Exception.Message)" }'
+    $catch = 'catch { "error: $($_.FullyQualifiedErrorId)" }'
     $wrongProbe = [scriptblock]::Create("$constrain try { `"ok: `$([Math]::Max(1, 2))`" } $catch")
     $rightProbe = [scriptblock]::Create("$constrain try { `"ok: `$((1, 2 | Measure-Object -Maximum).Maximum)`" } $catch")
     $boundaryProbe = [scriptblock]::Create("$constrain try { `"ok: `$([string]::Join(',', 1, 2))`" } $catch")
 
-    [pscustomobject]@{ Form = 'wrong'; Value = [string](& $engine -NoProfile -Command $wrongProbe) }
-    [pscustomobject]@{ Form = 'right'; Value = [string](& $engine -NoProfile -Command $rightProbe) }
-    [pscustomobject]@{ Form = 'boundary'; Value = [string](& $engine -NoProfile -Command $boundaryProbe) }
+    # The rows are collected and written together: each probe takes a moment, and the default table view sizes its columns from the first rows that arrive in a short window.
+    $rows = @(
+        [pscustomobject]@{ Form = 'wrong'; Value = [string](& $engine -NoProfile -Command $wrongProbe) }
+        [pscustomobject]@{ Form = 'right'; Value = [string](& $engine -NoProfile -Command $rightProbe) }
+        [pscustomobject]@{ Form = 'boundary'; Value = [string](& $engine -NoProfile -Command $boundaryProbe) }
+    )
+    $rows
 }
