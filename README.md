@@ -1,49 +1,187 @@
 # exoit
 
-Code from [exoit.se](https://exoit.se): a GPU screensaver, and PowerShell for Microsoft 365,
-Entra ID, Intune, Exchange and Windows administration. Written with an AI pair, reviewed
-and run for real, published when they have earned it.
+PowerShell for Windows, Active Directory, Intune and Exchange Online administration, the script
+standard I grade it against, six PowerShell pitfalls as runnable reproductions, and a screensaver.
+This is the code behind [exoit.se](https://exoit.se), by Marcus Mattsson.
+
+For every script below I say how far it has been tested. Some have only been checked statically.
+Read a script before you run it.
 
 ## What is here
 
 | Folder | Contents |
 |---|---|
-| `screensaver/AcidFlow` | Psychedelic flow field screensaver. One HTML file plus a Windows `.scr` host |
-| `scripts/<Category>` | Administration scripts, grouped the way the private source repository groups them |
-| `tools` | The guard that keeps this repository clean (below) |
+| `scripts/` | Eleven scripts, grouped by area. The tests for the Active Directory scripts sit beside them |
+| `pitfalls/` | Six PowerShell pitfalls, each a wrong and a right form you can run, with tests. See `pitfalls/README.md` |
+| `standard/` | The script standard, its grader, the generator for the embedded logging block, and their tests |
+| `tools/` | The scanner and the guard that keep private data out of this repository |
+| `screensaver/AcidFlow/` | A flow field screensaver: one HTML file and a Windows `.scr` host. Its own README covers install and build |
 
-Every script has comment-based help: `Get-Help .\Script.ps1 -Full`. Scripts that change
-anything support `-WhatIf`.
+## Scripts
+
+Every script has comment-based help: `Get-Help .\scripts\Utilities\Get-ServicingHealth.ps1 -Full`.
+Scripts that take `-LogRoot`, `-ExportRoot` and `-ReportRoot` write their logs and reports under
+`C:\ProgramData\Scripts` unless you pass other folders.
+
+**Utilities** (`scripts/Utilities/`, Windows PowerShell 5.1 or later)
+
+- `Find-CbsStoreCorruption.ps1` finds the package that CBS cannot resolve behind 0x800F0831 and
+  0x800F081F, in `CBS.log` and the rotated `CbsPersist_*.log` files. Read-only. Needs elevation.
+- `Get-ServicingHealth.ps1` collects servicing state for a host that fails to install a cumulative
+  update. Run it on a failing and a working host and compare. Read-only. Needs elevation.
+- `Get-TimeZoneDiagnostic.ps1` explains why a device shows the wrong local time, including the chain
+  of services, settings and policies behind "Set time zone automatically". Read-only.
+  `-ComputerName` collects from other computers through `Invoke-Command`.
+
+Tested: the two servicing scripts were checked statically only (parser in both engines,
+PSScriptAnalyzer, the grader). They have not been run in their published form. The time zone
+diagnostic was run locally without parameters in Windows PowerShell 5.1. Its options
+`-ComputerName`, `-IncludePublicIpLookup`, `-TestLocationEndpoint` and `-IncludeUserRightsCheck`
+were not run.
+
+**Active Directory** (`scripts/ActiveDirectory/`, needs the ActiveDirectory module)
+
+- `Remove-StaleADComputers.ps1` disables computers whose `LastLogonDate` and `PasswordLastSet` are
+  both older than `-InactiveDays` (default 180). When more than `-MaxObjects` (default 50)
+  qualify, it stops without changing anything. It leaves out domain controllers, cluster objects and computers with service principal names beyond
+  the Windows defaults. In a separate later run, `-Remove` deletes the ones it disabled at least
+  `-GraceDays` (default 30) ago. `-ReportOnly` changes nothing. Every changing run writes a
+  before-file first.
+- `Remove-ADUserBulk.ps1` deletes the user accounts you list. It skips accounts with a service
+  principal name, stops above `-MaxObjects` (default 50), requires the AD Recycle Bin unless you
+  pass `-AllowWithoutRecycleBin`, and writes a before-file first.
+
+Tested: neither script has been run against a directory. The tests in `tests/` run both against a
+fake ActiveDirectory module. `TestHelpers.ps1` is a helper for those tests, not a script.
+
+**Intune remediation** (`scripts/Intune/ProactiveRemediation/`, Windows PowerShell 5.1 or later)
+
+- `Detect-AutoTimeZone.ps1` exits 1 when a link in the automatic time zone chain is broken.
+  Read-only.
+- `Remediate-AutoTimeZone.ps1` sets service start types and location values under HKLM and
+  starts the Geolocation Service. It sets no time zone and does not overwrite values that a GPO
+  or MDM policy owns.
+
+Tested: the detection script was run locally and exited 1 on a machine with automatic time zone
+off. The remediation was run only with `-WhatIf`. Run interactively in Constrained Language Mode,
+both stop with an error, because they create a generic `List`.
+
+**Exchange Online** (`scripts/Exchange/Policies/`, PowerShell 7, ExchangeOnlineManagement and
+Microsoft.Graph.Authentication)
+
+- `Get-SmtpClientAuthInventory.ps1` lists what depends on SMTP AUTH before you disable it: the
+  organization and per-mailbox settings, Entra sign-ins with client app "Authenticated SMTP" over
+  `-Days` (default 30), and apps that hold `SMTP.SendAsApp` or `SMTP.Send`. Read-only.
+
+Tested: checked statically only. It has not been run against a tenant.
+
+**Profile** (`scripts/Profile/`, PowerShell 7, Windows)
+
+- `Install-ProfileStub.ps1` replaces your profile (`$PROFILE.CurrentUserAllHosts`, or
+  `-ProfilePath`) with a short stub that dot-sources one profile file kept in git. It backs up
+  every profile file it writes under `C:\ProgramData\Scripts\State\Install-ProfileStub\`.
+- `PSProfile/Search.ps1` defines `g`, `fs` and `s`: jump to a folder, find a script, search code.
+  It sets those aliases globally with `-Force`, so it replaces aliases of the same name.
+  `Find-Script` shadows the PowerShellGet command of that name. With PSReadLine and fzf present it
+  rebinds Ctrl+T and Ctrl+R. It writes a cache under `%LOCALAPPDATA%\DevSearch\`.
+- `PSProfile/profile.ps1` is an example profile that loads `Search.ps1`.
+
+Tested: the installer was run only with `-WhatIf` against a scratch profile file. `Search.ps1` was
+loaded in a `pwsh -NoProfile` session.
+
+## Before you run anything
+
+Four scripts change things: `Remove-StaleADComputers.ps1` disables and deletes computer accounts,
+`Remove-ADUserBulk.ps1` deletes user accounts, `Remediate-AutoTimeZone.ps1` writes to HKLM and
+starts a service, and `Install-ProfileStub.ps1` rewrites your profile. All four support `-WhatIf`.
+The two AD scripts have `ConfirmImpact = 'High'`, so each change prompts unless you pass
+`-Confirm:$false`. `Search.ps1` has no `-WhatIf`; it changes the session that loads it. The
+read-only scripts have no `-WhatIf` either; they still write logs and reports.
+
+## Run the checks yourself
+
+From the repository root, in PowerShell 7 with Pester 5 or later. The Pester 3.4 that ships with
+Windows does not run these tests.
+
+```powershell
+# The six pitfalls, in pwsh and, where it exists, in Windows PowerShell 5.1
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Pester -Path pitfalls"
+
+# The two AD scripts, against a fake ActiveDirectory module
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Pester -Path scripts/ActiveDirectory/tests"
+
+# The standard's own tooling
+pwsh -NoProfile -ExecutionPolicy Bypass -Command "Invoke-Pester -Path standard/tests"
+
+# Grade one script against the standard
+pwsh -NoProfile -File standard/Compliance/Test-ScriptCompliance.ps1 -Path scripts/ActiveDirectory/Remove-StaleADComputers.ps1 -LogRoot $env:TEMP\exoit-grade\Logs -ExportRoot $env:TEMP\exoit-grade\Exports -ReportRoot $env:TEMP\exoit-grade\Reports
+```
+
+`-ExecutionPolicy Bypass` applies only to that process and the processes it starts. Files from a downloaded zip may also need
+`Unblock-File`; `pitfalls/README.md` says more.
+
+The AD tests need no RSAT and no domain: each test file imports a fake ActiveDirectory module from
+`scripts/ActiveDirectory/tests/Fakes/` before it calls a script. They do not yet check that the
+loaded module is the fake before they run. Expect error text in their output; it comes from tests
+that check how the scripts stop.
+
+The standard's tests skip four tests here, because those need files from my private repository.
+They write log files under `C:\ProgramData\Scripts\Logs`.
+
+The grader writes a log and a CSV report (`compliance.csv`) under `C:\ProgramData\Scripts` unless
+you pass `-LogRoot`, `-ExportRoot` and `-ReportRoot`. `-CompareBaseline` and `-UpdateBaseline` use a
+fixed baseline file under `C:\ProgramData\Scripts\State\Test-ScriptCompliance\`. Exit code 1 means
+errors were found, even though the last log line says "Completed successfully." Without `-Path` it
+grades only `tools/` in this repository. With `-Path scripts` it reports 15 errors and 3 warnings,
+all from `TestHelpers.ps1` and the two test files, which sit beside the scripts and are not
+scripts themselves.
+
+## The standard
+
+`standard/SCRIPT_STANDARD.md` defines three cumulative levels (0, 1, 2), the declarations every
+script carries in `.NOTES`, and rules with ids such as `STD-003`. In `standard/Compliance/`,
+`Test-ScriptCompliance.ps1` grades scripts, `Update-EmbeddedLogging.ps1` generates the logging block
+from `Templates/Infra.Logging.v1.ps1`, and `Set-ScriptDeclaration.ps1` writes declarations from a
+reviewed CSV.
+
+Most published scripts carry a generated `#region Infra.Logging` block whose marker names
+`docs/SCRIPT_STANDARD.md`, and every one has a `Compliance:` line whose rule ids are defined
+there; in this repository that document is `standard/SCRIPT_STANDARD.md`.
 
 ## The guard
 
-Nothing in this repository names a customer, a tenant, a user, a host or a network, and
-nothing holds a secret. That is not a promise, it is a pipeline:
+`tools/Test-PublicSafety.ps1` scans files, staged changes, a commit range or a text. It looks for
+secrets through [gitleaks](https://github.com/gitleaks/gitleaks), for generic patterns (GUIDs,
+e-mail and IP addresses, UNC paths, SIDs, tokens, connection strings and more), and for the names
+on a private denylist that is not in this repository. It fails closed: a missing or malformed
+denylist, a missing gitleaks or an internal error is exit code 2 and blocks like a hit. There is no
+bypass switch.
 
-1. `tools/Test-PublicSafety.ps1` scans for secrets (via [gitleaks](https://github.com/gitleaks/gitleaks)),
-   for generic patterns (GUIDs, e-mail addresses, IP addresses, UNC paths, SIDs, tokens,
-   connection strings) and for a private denylist of names that never leaves the author's
-   machines.
-2. Git hooks (`.githooks/`) run the scanner on every commit, commit message and push.
-   `tools/Install-Guard.ps1` wires them up.
-3. A GitHub Action runs gitleaks on every push.
+The hooks in `.githooks/` run it on every commit, commit message and push. `tools/Install-Guard.ps1`
+wires them up: in this repository it sets `core.hooksPath`, in another repository it copies the
+hooks into the git hooks folder. It also installs gitleaks through winget when it is missing, and
+supports `-WhatIf` and `-Uninstall`. The workflow `.github/workflows/scan.yml` runs gitleaks over the
+full history on every push and pull request.
 
-The scanner fails closed: a missing denylist or a missing gitleaks blocks, it never passes.
+It is a net for my mistakes, not a guarantee. It does not catch, among other things:
 
-### Use the scanner on your own repository
+- a listed name directly next to a letter or a digit (the word-boundary rule);
+- other written forms of a listed value: decomposed Unicode, percent-encoding, HTML entities, JSON
+  `\uXXXX` escapes, a GUID without hyphens, an address not in dotted decimal, a domain written
+  defanged or as punycode;
+- anything that is not on the denylist.
+
+The full list of limits, and how file content is read, are in the scanner's help:
+`Get-Help .\tools\Test-PublicSafety.ps1 -Full`.
+
+To use it on your own repository you need your own denylist, a `.psd1` file kept outside the
+repository. The scanner's help (under `.NOTES`, "Denylist shape") documents its six keys and how
+entries match.
 
 ```powershell
-# Once per clone: hooks, git config, gitleaks via winget
-.\tools\Install-Guard.ps1 -DenylistPath C:\path\to\your\Denylist.psd1
-
-# Any time
-.\tools\Test-PublicSafety.ps1 -Path .\src
-.\tools\Test-PublicSafety.ps1 -Staged
-.\tools\Test-PublicSafety.ps1 -Range origin/main..HEAD
+.\tools\Install-Guard.ps1 -Repository C:\path\to\your\repo -DenylistPath C:\path\to\Denylist.psd1
+.\tools\Test-PublicSafety.ps1 -Path .\scripts -DenylistPath C:\path\to\Denylist.psd1
 ```
-
-The denylist is a `.psd1` with the keys `Words`, `Domains`, `Hosts`, `Networks`, `Guids`
-and `Allow`; the scanner's help shows the shape.
 
 ## Licence
 
