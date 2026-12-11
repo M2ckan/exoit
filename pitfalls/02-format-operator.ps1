@@ -13,8 +13,9 @@
     This repro does not show a log or message pipeline; it shows the precedence on a plain
     string.
 
-    Writes two objects with the properties Form (wrong, then right) and Value (string). Changes
-    nothing.
+    Writes two objects with the properties Form (wrong, then right) and Value (string).
+    Everything runs in a child scope, so nothing is left behind in the calling session, also
+    when the script is dot-sourced.
 
 .EXAMPLE
     pwsh -NoProfile -File .\02-format-operator.ps1
@@ -24,6 +25,9 @@
     wrong {0}: Office is running ({1}). Skipping PC-001.
     right PC-001: Office is running (WINWORD). Skipping PC-001.
 
+.LINK
+    https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_operator_precedence
+
 .NOTES
     Author:   Marcus Mattsson
     Verified: 2026-12-11, PowerShell 7.6.11, Windows 10.0.26300
@@ -32,9 +36,11 @@
     right = 'PC-001: Office is running (WINWORD). Skipping PC-001.'
 #>
 
-# The pitfall: -f is applied to ' Skipping {0}.' only; the first segment keeps its raw placeholders.
-$wrong = '{0}: Office is running ({1}).' + ' Skipping {0}.' -f 'PC-001', 'WINWORD'
-$right = ('{0}: Office is running ({1}).' + ' Skipping {0}.') -f 'PC-001', 'WINWORD'
+& {
+    # The pitfall: -f is applied to ' Skipping {0}.' only; the first segment keeps its raw placeholders.
+    $wrong = '{0}: Office is running ({1}).' + ' Skipping {0}.' -f 'PC-001', 'WINWORD'
+    $right = ('{0}: Office is running ({1}).' + ' Skipping {0}.') -f 'PC-001', 'WINWORD'
 
-[pscustomobject]@{ Form = 'wrong'; Value = $wrong }
-[pscustomobject]@{ Form = 'right'; Value = $right }
+    [pscustomobject]@{ Form = 'wrong'; Value = $wrong }
+    [pscustomobject]@{ Form = 'right'; Value = $right }
+}
