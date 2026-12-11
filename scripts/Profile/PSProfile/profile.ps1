@@ -9,9 +9,9 @@
     into your real profile does nothing except dot-source this file, so every machine
     that has the stub loads the same profile from your repository.
 
-    Install-ProfileStub.ps1 looks for PSProfile\profile.ps1 beside itself. If this file is
-    named profile.example.ps1, copy it to profile.ps1 in the same folder. To keep the
-    profile elsewhere, point the environment variable MM_PROFILE_PATH at the file.
+    Install-ProfileStub.ps1 looks for PSProfile\profile.ps1 beside itself. In the public
+    repository that is this file. To keep your profile elsewhere, point the environment
+    variable MM_PROFILE_PATH at it.
 
     This file loads Search.ps1, which defines the commands g, fs and s. Their aliases are
     set globally and replace any alias of the same name you already have. Add your own
