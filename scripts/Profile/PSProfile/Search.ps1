@@ -2,10 +2,10 @@
 
 <#
 .SYNOPSIS
-    Fuzzy search and jump commands for the git tree. Dot-sourced from the shared profile.
+    Fuzzy search and jump commands for the git tree. Dot-sourced from the session profile.
 
 .DESCRIPTION
-    Three commands, each answering a question that otherwise means opening a file manager
+    Windows only. Three commands, each answering a question that otherwise means opening a file manager
     and guessing:
 
       g   where is that folder            fuzzy jump to any directory under the git root
@@ -20,9 +20,15 @@
     several hundred files on every keystroke is not a search experience. It refreshes
     itself when stale and can be forced with Update-ScriptIndex.
 
-    The file is dot-sourced into every interactive session by tools\PSProfile\profile.ps1.
+    The file is dot-sourced into every interactive session by the profile that sits beside it
+    (PSProfile\profile.ps1).
     The aliases g, fs and s are set in the global scope with -Force on purpose, so they replace
-    any alias of the same name the session already has.
+    any alias of the same name the session already has. The function Find-Script (alias fs)
+    shadows the PowerShellGet cmdlet of the same name in sessions that load this file.
+
+    When PSReadLine and fzf are both present, Ctrl+T and Ctrl+R are rebound to PSFzf (loaded on
+    first press); Ctrl+R then replaces the reverse history search. The environment variable
+    MF_GIT_ROOT sets the search root; the default is C:\Git.
 
     It only defines functions and aliases and binds the PSFzf chords to a loader that
     imports the module on first press (startup cost is a function definition, not a
@@ -32,9 +38,9 @@
     per-user cache, %LOCALAPPDATA%\DevSearch\scripts.tsv.
 
 .EXAMPLE
-    . 'C:\Git\Code\tools\PSProfile\Search.ps1'
+    . (Join-Path $PSScriptRoot 'Search.ps1')
 
-    Loads g, fs and s into the current session. The shared profile does this at start.
+    Loads g, fs and s into the current session. The profile does this at start.
 
 .EXAMPLE
     fs pim
@@ -335,7 +341,7 @@ function Set-GitLocation {
     if (-not $directories) { return }
 
     if (-not (Test-MFTool -Name 'fzf')) {
-        Write-Warning 'fzf not installed, returning matches instead. Run tools\Install-SearchTools.ps1.'
+        Write-Warning 'fzf not installed, returning matches instead. Install fzf (and ripgrep, fd, bat, eza for the full experience).'
         return $directories | Where-Object { -not $Query -or $_ -like "*$Query*" }
     }
 
@@ -391,7 +397,7 @@ function Find-Script {
     if (-not $index) { return }
 
     if (-not (Test-MFTool -Name 'fzf')) {
-        Write-Warning 'fzf not installed, returning matches instead. Run tools\Install-SearchTools.ps1.'
+        Write-Warning 'fzf not installed, returning matches instead. Install fzf (and ripgrep, fd, bat, eza for the full experience).'
         return $index |
             Where-Object { -not $Query -or $_ -like "*$Query*" } |
             ForEach-Object {
@@ -457,7 +463,7 @@ function Search-GitText {
     )
 
     if (-not (Test-MFTool -Name 'rg')) {
-        Write-Warning 'ripgrep not installed, falling back to Select-String. Run tools\Install-SearchTools.ps1.'
+        Write-Warning 'ripgrep (rg) not installed, falling back to Select-String. Install ripgrep for fast search.'
         return Get-ChildItem -LiteralPath $script:MFSearchRoot -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notmatch '\\\.git\\' } |
             Select-String -Pattern $Pattern
@@ -564,7 +570,7 @@ if ((Get-Module -Name PSReadLine) -and (Test-MFTool -Name 'fzf')) {
             catch {
                 # Module missing or broken: give the chord back to PSReadLine so the
                 # key keeps doing something sensible, and say why once.
-                Write-Warning "PSFzf not available ($($_.Exception.Message)). Run tools\Install-SearchTools.ps1."
+                Write-Warning "PSFzf not available ($($_.Exception.Message)). Install it with: Install-Module PSFzf -Scope CurrentUser."
                 if ($fallback) {
                     Set-PSReadLineKeyHandler -Chord $chord -Function $fallback
                     [Microsoft.PowerShell.PSConsoleReadLine]::$fallback()
