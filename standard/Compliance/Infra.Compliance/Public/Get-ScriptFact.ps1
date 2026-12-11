@@ -118,7 +118,7 @@ function Get-ScriptFact {
         'Remove-Variable', 'Remove-PSSession',
         'Update-TypeData', 'Update-FormatData',
         # Installing a prerequisite module for the current user is bootstrap, not the
-        # change the script exists to make. CLAUDE.md requires -Scope CurrentUser for it.
+        # change the script exists to make. The convention is -Scope CurrentUser for it.
         'Install-Module', 'Install-PSResource', 'Install-PackageProvider'
     )
 

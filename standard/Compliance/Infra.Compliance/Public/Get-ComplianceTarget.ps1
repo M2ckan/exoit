@@ -24,7 +24,7 @@ function Get-ComplianceTarget {
         Directories or files to enumerate, absolute or relative to RepoRoot.
 
     .EXAMPLE
-        Get-ComplianceTarget -RepoRoot C:\Git\Code -Path src, tools
+        Get-ComplianceTarget -RepoRoot C:\Repo -Path src, tools
 
     .NOTES
         Author:     Marcus Mattsson
@@ -119,7 +119,7 @@ function Get-GitSubmodulePath {
         The repository root.
 
     .EXAMPLE
-        Get-GitSubmodulePath -RepoRoot C:\Git\Code
+        Get-GitSubmodulePath -RepoRoot C:\Repo
 
     .NOTES
         Author:     Marcus Mattsson

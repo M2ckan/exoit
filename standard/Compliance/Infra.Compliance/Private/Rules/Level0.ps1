@@ -29,7 +29,7 @@ function Get-Level0Rule {
                 param($Fact)
                 # @() around the pipeline is load-bearing: Where-Object returns $null when
                 # nothing matches, and $null.Count throws under Set-StrictMode -Version Latest,
-                # which the module sets. CLAUDE.md documents this trap; it still caught this rule.
+                # which the module sets. It is a known trap, and it still caught this rule.
                 $missing = @(@('SYNOPSIS', 'DESCRIPTION', 'NOTES') |
                     Where-Object { $_ -notin $Fact.HelpKeywords })
                 if ($missing.Count -gt 0) { "Missing help keyword(s): $($missing -join ', ')" }

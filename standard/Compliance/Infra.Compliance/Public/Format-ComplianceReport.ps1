@@ -78,7 +78,7 @@ function Format-ComplianceReport {
     # The extra parentheses around each '-f' expression are load-bearing. Inside an index
     # or a method-argument list the comma binds to that list, not to -f, so the format
     # operator would receive one argument and throw on {1}. Same precedence family as the
-    # '-f' vs '+' trap in CLAUDE.md.
+    # '-f' vs '+' precedence trap.
     if ($CompareBaseline -and -not [string]::IsNullOrWhiteSpace($BaselinePath)) {
         $previous = @()
         if (Test-Path -LiteralPath $BaselinePath) {
