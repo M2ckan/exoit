@@ -32,6 +32,9 @@
         region is reported and left alone rather than being discarded.
       * -WhatIf is a full dry run.
 
+    To undo, delete the #region RepoProfile block from your profile, or restore the newest
+    backup (a file ending in .bak) from the state folder.
+
     Requires PowerShell 7: the profile files are written with -Encoding utf8BOM, which
     Windows PowerShell 5.1 does not accept.
 
@@ -327,11 +330,12 @@ try {
 
     # The stub resolves the repo path at run time rather than trusting one hard-coded
     # value, so a machine that keeps the repo elsewhere only needs MM_PROFILE_PATH set.
+    $repoProfileQuoted = $RepoProfile.Replace("'", "''")
     $stub = @"
 #region $marker
 # Thin stub. The real profile lives in git so every machine runs the same file.
 # Managed by Install-ProfileStub.ps1 - edits inside this region are overwritten.
-`$mmCandidates = @(`$env:MM_PROFILE_PATH, '$RepoProfile')
+`$mmCandidates = @(`$env:MM_PROFILE_PATH, '$repoProfileQuoted')
 `$mmProfile = `$mmCandidates | Where-Object { `$_ -and (Test-Path -LiteralPath `$_) } | Select-Object -First 1
 if (`$mmProfile) { . `$mmProfile }
 else { Write-Warning "Repo profile not found. Checked: `$(`$mmCandidates -join ', ')" }
