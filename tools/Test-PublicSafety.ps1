@@ -26,17 +26,27 @@
     entry matches masked to its first character, so the output can be logged without
     repeating a private name; the rest stays readable, so file and line say where to look.
 
-    How file content is read. The decision is made on the whole file, never on a sample:
-      - A byte order mark (UTF-8, UTF-16 or UTF-32) decides the encoding. If the file also
-        has NUL bytes, the two binary views below are searched as well, but the file is
-        not listed: text after the mark in another encoding is found only where its bytes
-        between NUL bytes are ASCII or UTF-8.
+    How file content is read (-Path, -Staged, -Range; -TextFile reads its file as text
+    with PowerShell's default decoding). The decision is made on the whole file, never on
+    a sample:
+      - A byte order mark (UTF-8, UTF-16 or UTF-32) decides the encoding. Content after a
+        UTF-8 mark that is not valid UTF-8 is handled like the cases below that have no
+        mark (listed, read again as UTF-8 with replacements and as Latin-1, or through the
+        binary views if it has NUL bytes). After a UTF-16 or
+        UTF-32 mark the bytes are also read as UTF-8, so ASCII or UTF-8 behind a wrong mark
+        is found; if the file has NUL bytes, the two binary views below are searched too.
+        Such a file is listed as not fully scanned only when the reading by its mark holds
+        no ASCII letter and no white space at all while the UTF-8 reading does. A file with
+        a mark that is otherwise only partly in another encoding is not listed, and a name
+        there is found only where its bytes are ASCII or UTF-8.
       - No mark and no NUL byte: UTF-8. A file that is not valid UTF-8 is listed as not
         fully scanned and searched twice: as UTF-8 with the invalid bytes replaced, and as
         Latin-1 (so a Latin-1 or Windows-1252 name is found, except one with a letter that
         Windows-1252 puts in 0x80 to 0x9F).
       - No mark, NUL bytes, and every character in U+0001 to U+00FF when read as UTF-16 LE
-        (or else BE): decoded as UTF-16. That reading is exact.
+        (or else BE): decoded as UTF-16. That reading is exact. If the length is odd, the
+        even part is read this way, the binary views below are searched too, and the file
+        is listed as not fully scanned.
       - Every other file with NUL bytes is binary or mixed. It is listed as not fully
         scanned, and two views of it are searched, both read as UTF-8: one with each run of
         NUL bytes replaced by a line break, so the strings of a binary string table stay
@@ -44,13 +54,16 @@
         A value found in both views is reported once. A hit from the first view is
         labelled "(NUL-separated)" and its line number counts strings, not lines of the
         file. Found in such a file: a name whose bytes between NUL bytes are ASCII or
-        UTF-8. Not found: a name with a letter outside ASCII written in UTF-16 or UTF-32
-        (a Nordic letter, for example), and anything compressed or otherwise encoded.
+        UTF-8, under the same boundary rule as everywhere (a listed name directly next to a
+        letter or a digit is not matched). Not found: a name with a letter outside ASCII
+        written in UTF-16 or UTF-32 (a Nordic letter, for example), and anything compressed
+        or otherwise encoded.
       - A file with NUL bytes larger than -MaxBinarySize is not searched. It is reported
-        as a hit (rule TooLarge) and blocks.
-    The list "Not fully scanned" names every file read with one of these limits. Files with
-    a skipped extension (images, fonts, pdf, zip, 7z, intunewin) are not read at all and are
-    listed as "Not scanned". Submodule entries are not scanned and are listed.
+        as a hit (rule TooLarge) and blocks; see -MaxBinarySize.
+    The list "Not fully scanned" names exactly the files that the cases above say are
+    listed. Files with a skipped extension (images, fonts, pdf, zip, 7z, intunewin) are not
+    read at all and are listed as "Not scanned". Submodule entries are not scanned and are
+    listed.
 
     Path names: an e-mail match in a path is left out only when the match is an image or
     font name with a retina suffix: a name, an at sign, digits with an optional decimal
@@ -66,9 +79,10 @@
     The scanner fails closed: a missing or malformed denylist (see the shape below), a
     missing gitleaks, a git error, a change list from git that it cannot parse, or any
     other error while scanning is exit code 2 and blocks like a hit. Errors before the
-    denylist is loaded print fixed text only (no path, no exception message, no value),
-    since nothing can be masked yet. There is no bypass switch. Fix the finding, the
-    denylist or the pattern.
+    denylist is loaded print fixed text with at most the allowed key names, positions,
+    line and column numbers, exception types and error ids: never a path, an exception
+    message, an unknown key or a value, since nothing can be masked yet. There is no
+    bypass switch. Fix the finding, the denylist or the pattern.
 
 .PARAMETER Path
     One or more files or folders to scan. Folders are scanned recursively, .git excluded.
@@ -106,8 +120,11 @@
     such a file can need up to about 40 times its size in memory (measured on a 30 MB file:
     about 11 times for UTF-16 text, about 36 times for random binary content), because
     PowerShell copies a string argument of every .NET call. A larger file with NUL bytes is
-    a hit (rule TooLarge), so it blocks instead of passing unsearched. Raise the limit for
-    one run to search it.
+    a hit (rule TooLarge), so it blocks instead of passing unsearched. The git hooks and
+    the publish tool do not pass this parameter, so such a file cannot go through them at
+    that size, and the allow file does not cover it (it lists guarded extensions only).
+    Keep the file out of the repository, or the owner scans it by hand with a higher
+    limit and decides.
 
 .EXAMPLE
     .\Test-PublicSafety.ps1 -Path .\scripts
@@ -142,9 +159,11 @@
 
     The denylist is checked before anything is scanned. Only the six keys above are
     allowed; each is a list of plain strings written as @(...); a Networks entry is an
-    IPv4 address or a CIDR range; and Words, Domains, Hosts, Networks and Guids together
-    hold at least one entry. Anything else stops the scan with exit 2 and a message that
-    names the key and the entry's position, never a value. A file that cannot be read is
+    IPv4 address or a CIDR range with no octet written with a leading zero; and Words,
+    Domains, Hosts, Networks and Guids together hold at least one entry. Anything else
+    stops the scan with exit 2 and a message that names the allowed key and the entry's
+    position, never a value; an unknown key is named only by its position among the
+    top-level keys and its line, never by its text. A file that cannot be read is
     reported with the exception type and error id, and for a parse error with line and
     column numbers.
 
@@ -159,10 +178,13 @@
       - In -Range mode a hit is reported once for every commit that adds or changes the
         file, so one finding can repeat.
       - Content: see "How file content is read" above. Not found there: a non-ASCII name
-        in UTF-16 or UTF-32 inside a binary or mixed file, text after a byte order mark in
-        an encoding other than the mark's (unless ASCII or UTF-8 between NUL bytes), a
-        Windows-1252 letter in 0x80 to 0x9F in a file that is not UTF-8, and anything
+        in UTF-16 or UTF-32 inside a binary or mixed file; a name after a byte order mark
+        in an encoding that is neither the mark's nor UTF-8 (Latin-1, for example), and
+        such a file is not listed if the mark's reading looks like text; a name with a
+        Windows-1252 letter in 0x80 to 0x9F in a file that is not UTF-8; and anything
         compressed or encoded. Submodules and files with a skipped extension are not read.
+      - A file with NUL bytes above -MaxBinarySize blocks the hooks and the publish tool;
+        they cannot raise the limit.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
@@ -227,6 +249,8 @@ $script:LineBreak = [regex]::new("`n")
 $script:NulRun = [regex]::new('\x00+')
 # Read as UTF-16, a file is plain Latin text only if no character is NUL or above U+00FF.
 $script:NotLatinUtf16 = [regex]::new('[^\x01-\xFF]')
+# A text with none of these is not plausible as the reading of a byte order mark.
+$script:AsciiLetterOrSpace = [regex]::new('[A-Za-z\t\n\r ]')
 # A retina image or font name (name, at sign, 2x or 1.5x, extension) is not an e-mail address.
 $script:RetinaName = [regex]::new('^[\w.+-]+@\d+(?:\.\d+)?x\.(?:png|jpe?g|gif|ico|webp|svg|woff2?|ttf|otf)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 # Filled once the denylist is read; used to mask everything the scanner prints.
@@ -344,7 +368,7 @@ function Get-Denylist {
     try {
         $fullName = (Resolve-Path -LiteralPath $file).ProviderPath
         $parseErrors = $null
-        $null = [System.Management.Automation.Language.Parser]::ParseFile($fullName, [ref]$null, [ref]$parseErrors)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($fullName, [ref]$null, [ref]$parseErrors)
     }
     catch {
         Stop-Scanner 2 ($unreadable -f (Get-ErrorCause $_))
@@ -361,8 +385,21 @@ function Get-Denylist {
     # The shape is checked before anything is scanned: a list the scanner would misread is
     # not a clean list. Messages name keys and positions, never values.
     $known = @('Words', 'Domains', 'Hosts', 'Networks', 'Guids', 'Allow')
+    # An unknown key could itself be a private name, so it is named by its position in the
+    # file only. The order comes from the parsed file; the data hashtable has none.
+    $root = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $false)
+    # Kept as the collection itself: PowerShell would unroll a single key/value tuple.
+    $pairs = @()
+    if ($root) { $pairs = $root.KeyValuePairs }
+    for ($i = 0; $i -lt $pairs.Count; $i++) {
+        $keyAst = $pairs[$i].Item1
+        $keyName = if ($keyAst -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $keyAst.Value } else { $null }
+        if ($known -notcontains $keyName) {
+            Stop-Scanner 2 ('The denylist has an unknown key: key {0} of {1} at the top level (counted from 1, in file order), line {2}. Allowed keys: {3}.' -f ($i + 1), $pairs.Count, $keyAst.Extent.StartLineNumber, ($known -join ', '))
+        }
+    }
     foreach ($key in $data.Keys) {
-        if ($known -notcontains $key) { Stop-Scanner 2 ("The denylist has an unknown key '{0}'. Allowed keys: {1}." -f $key, ($known -join ', ')) }
+        if ($known -notcontains $key) { Stop-Scanner 2 ('The denylist has an unknown key. Allowed keys: {0}.' -f ($known -join ', ')) }
     }
     $clean = @{}
     foreach ($key in $known) {
@@ -405,7 +442,8 @@ function Get-ErrorCause {
 function Test-NetworkEntry {
     param([string]$Entry)
     if ($Entry -notmatch '^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:/(\d{1,2}))?$') { return $false }
-    foreach ($group in 1..4) { if ([int]$Matches[$group] -gt 255) { return $false } }
+    # An octet with a leading zero is refused: .NET would read it as octal.
+    foreach ($group in 1..4) { if ([int]$Matches[$group] -gt 255 -or ($Matches[$group].Length -gt 1 -and $Matches[$group][0] -eq [char]'0')) { return $false } }
     if ($Matches.ContainsKey(5) -and [int]$Matches[5] -gt 32) { return $false }
     return $true
 }
@@ -719,13 +757,15 @@ function Add-ContentResult {
     if ($Bytes.Length -eq 0) { return }
     $hasNul = [Array]::IndexOf($Bytes, [byte]0) -ge 0
     if ($hasNul -and $Bytes.Length -gt $MaxBinarySize) {
-        $hits.Add([pscustomobject]@{ Path = $Label; Line = 0; Rule = 'TooLarge'; Match = ('file with NUL bytes over -MaxBinarySize ({0} bytes), not searched' -f $MaxBinarySize) })
+        $hits.Add([pscustomobject]@{ Path = $Label; Line = 0; Rule = 'TooLarge'; Match = ('file with NUL bytes over -MaxBinarySize ({0} bytes), not searched. It cannot go through the hooks or the publish tool at this size (they use the default limit). Keep it out of the repository, or have the owner scan it by hand with a higher -MaxBinarySize and decide; the allow file does not cover it.' -f $MaxBinarySize) })
         return
     }
     $reported = [System.Collections.Generic.HashSet[string]]::new()
     $complete = $true
     $binaryViews = $hasNul
     $mark = Get-ByteOrderMark $Bytes
+    $wideMark = $mark -and $mark.Length -ne 3
+    $plausible = $true
     $text = $null
     if ($mark) {
         try { $text = $mark.Encoding.GetString($Bytes, $mark.Length, $Bytes.Length - $mark.Length) }
@@ -735,20 +775,32 @@ function Add-ContentResult {
         try { $text = [System.Text.UTF8Encoding]::new($false, $true).GetString($Bytes) }
         catch [System.Text.DecoderFallbackException] { $complete = $false }
     }
-    elseif ($Bytes.Length % 2 -eq 0) {
-        # Exact UTF-16 only: every character U+0001 to U+00FF, read as LE or else as BE.
-        $text = [System.Text.UnicodeEncoding]::new($false, $false).GetString($Bytes)
+    else {
+        # Exact UTF-16 only: every character U+0001 to U+00FF, read as LE or else as BE. Of an
+        # odd-length file the even part is read and the file is listed.
+        $even = $Bytes.Length - $Bytes.Length % 2
+        $text = [System.Text.UnicodeEncoding]::new($false, $false).GetString($Bytes, 0, $even)
         if ($script:NotLatinUtf16.IsMatch($text)) {
-            $text = [System.Text.UnicodeEncoding]::new($true, $false).GetString($Bytes)
+            $text = [System.Text.UnicodeEncoding]::new($true, $false).GetString($Bytes, 0, $even)
             if ($script:NotLatinUtf16.IsMatch($text)) { $text = $null; $complete = $false }
         }
-        if ($null -ne $text) { $binaryViews = $false }
+        if ($null -ne $text -and $even -eq $Bytes.Length) { $binaryViews = $false }
+        elseif ($null -ne $text) { $complete = $false }
     }
-    else { $complete = $false }
 
     if ($null -ne $text) {
+        $plausible = $script:AsciiLetterOrSpace.IsMatch($text)
         Add-ViewHit -Label $Label -Text $text -Reported $reported
         $text = $null
+    }
+    if ($wideMark) {
+        # After a UTF-16 or UTF-32 mark the bytes are also read as UTF-8, for ASCII or UTF-8
+        # behind a wrong mark. The file is listed when the marked reading has no ASCII letter
+        # or white space at all while this reading has some.
+        $view = [System.Text.UTF8Encoding]::new($false).GetString($Bytes, $mark.Length, $Bytes.Length - $mark.Length)
+        if (-not $plausible -and $script:AsciiLetterOrSpace.IsMatch($view)) { $complete = $false }
+        Add-ViewHit -Label $Label -Text $view -Reported $reported
+        $view = $null
     }
     elseif (-not $hasNul) {
         # Not valid UTF-8: as UTF-8 with the invalid bytes replaced, then as Latin-1.
