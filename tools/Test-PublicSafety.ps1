@@ -185,6 +185,24 @@
         compressed or encoded. Submodules and files with a skipped extension are not read.
       - A file with NUL bytes above -MaxBinarySize blocks the hooks and the publish tool;
         they cannot raise the limit.
+      - Commit messages and author and committer identities are read from git as UTF-8
+        bytes, with -c i18n.logOutputEncoding=UTF-8 so a repository setting cannot change
+        what is scanned. The repository root and the exoit.denylist path that git reports
+        are read as console text: a path with non-ASCII letters can come out mangled, and
+        the scan then stops with exit 2.
+      - Not seen in ordinary text, one form each:
+        - a listed value written in decomposed Unicode (NFD), a letter plus a combining mark;
+        - a listed value percent-encoded, as in a URL;
+        - a listed value written as HTML entities;
+        - a listed value written with JSON \uXXXX escapes;
+        - a listed GUID written without hyphens;
+        - a listed network written in any form other than dotted decimal (hexadecimal, one
+          integer, IPv4-mapped IPv6);
+        - an IPv4 address with a leading-zero octet in content is read as octal: it is
+          still an IPv4 hit, named Denylist.Network only when its octal value falls in a
+          listed network, and an octet that has a leading zero and an 8 or a 9 stops the
+          scan with exit 2;
+        - a listed domain written defanged (a dot in brackets) or as punycode.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Path')]
 param(
@@ -246,6 +264,9 @@ $script:ExemptIPv4 = @('^127\.', '^0\.0\.0\.0$', '^255\.255\.255\.255$', '^192\.
 $script:BuiltInAllow = @('00000000-0000-0000-0000-000000000000')
 $script:IPv4Pattern = '(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])'
 $script:LineBreak = [regex]::new("`n")
+# Commit messages and identities come out of git as UTF-8 whatever the repository's
+# i18n.logOutputEncoding says, and are read as bytes (Invoke-GitText), not as console text.
+$script:GitUtf8 = @('-c', 'i18n.logOutputEncoding=UTF-8')
 $script:NulRun = [regex]::new('\x00+')
 # Read as UTF-16, a file is plain Latin text only if no character is NUL or above U+00FF.
 $script:NotLatinUtf16 = [regex]::new('[^\x01-\xFF]')
@@ -793,6 +814,11 @@ function Add-ContentResult {
         Add-ViewHit -Label $Label -Text $text -Reported $reported
         $text = $null
     }
+    elseif (-not $hasNul) {
+        # Not valid UTF-8: as UTF-8 with the invalid bytes replaced, then as Latin-1.
+        Add-ViewHit -Label $Label -Text ([System.Text.UTF8Encoding]::new($false).GetString($Bytes)) -Reported $reported
+        Add-ViewHit -Label $Label -Text ([System.Text.Encoding]::Latin1.GetString($Bytes)) -Reported $reported
+    }
     if ($wideMark) {
         # After a UTF-16 or UTF-32 mark the bytes are also read as UTF-8, for ASCII or UTF-8
         # behind a wrong mark. The file is listed when the marked reading has no ASCII letter
@@ -801,11 +827,6 @@ function Add-ContentResult {
         if (-not $plausible -and $script:AsciiLetterOrSpace.IsMatch($view)) { $complete = $false }
         Add-ViewHit -Label $Label -Text $view -Reported $reported
         $view = $null
-    }
-    elseif (-not $hasNul) {
-        # Not valid UTF-8: as UTF-8 with the invalid bytes replaced, then as Latin-1.
-        Add-ViewHit -Label $Label -Text ([System.Text.UTF8Encoding]::new($false).GetString($Bytes)) -Reported $reported
-        Add-ViewHit -Label $Label -Text ([System.Text.Encoding]::Latin1.GetString($Bytes)) -Reported $reported
     }
     if ($binaryViews) {
         # NUL bytes removed (joins ASCII in UTF-16 or UTF-32), then each run of NUL bytes as a
@@ -873,8 +894,8 @@ switch ($PSCmdlet.ParameterSetName) {
         $raw = Invoke-GitText -Repository $repository -Arguments @('diff', '--cached', '--raw', '--no-abbrev', '-z', '--diff-filter=ACMRT')
         foreach ($entry in (ConvertFrom-RawDiff -Raw $raw)) { Add-GitEntryResult -Entry $entry }
         $identity = @(
-            (git -C $repository var GIT_AUTHOR_IDENT 2>$null)
-            (git -C $repository var GIT_COMMITTER_IDENT 2>$null)
+            (Invoke-GitText -Repository $repository -Arguments ($script:GitUtf8 + @('var', 'GIT_AUTHOR_IDENT'))).TrimEnd()
+            (Invoke-GitText -Repository $repository -Arguments ($script:GitUtf8 + @('var', 'GIT_COMMITTER_IDENT'))).TrimEnd()
         ) | ForEach-Object { [string]$_ -replace '\s+\d+\s+[+-]\d{4}$', '' }
         Add-TextResult -Label 'commit-identity' -Lines $identity
         foreach ($hit in (Invoke-Gitleaks -Arguments @('git', '--pre-commit', '--staged', $repository))) { $hits.Add($hit) }
@@ -882,13 +903,13 @@ switch ($PSCmdlet.ParameterSetName) {
     'Range' {
         # Every commit against its first parent (the root against the empty tree), so content
         # that a later commit in the range removes is still scanned. One git log for the list.
-        $raw = Invoke-GitText -Repository $repository -Arguments @('log', '--reverse', '--raw', '--no-abbrev', '-z', '--root',
-            '--diff-merges=first-parent', '--diff-filter=ACMRT', '--format=%x01%H', $Range)
+        $raw = Invoke-GitText -Repository $repository -Arguments ($script:GitUtf8 + @('log', '--reverse', '--raw', '--no-abbrev', '-z', '--root',
+            '--diff-merges=first-parent', '--diff-filter=ACMRT', '--format=%x01%H', $Range))
         foreach ($entry in (ConvertFrom-RawDiff -Raw $raw)) { Add-GitEntryResult -Entry $entry }
-        $messages = @(git -C $repository log --format=%B $Range 2>$null)
-        if ($LASTEXITCODE -ne 0) { Stop-Scanner 2 "git log $Range failed in $repository" }
+        $messages = @((Invoke-GitText -Repository $repository -Arguments ($script:GitUtf8 + @('log', '--format=%B', $Range))) -split "`r?`n")
         Add-TextResult -Label 'commit-message' -Lines $messages
-        $authors = @(git -C $repository log --format='%an <%ae>%n%cn <%ce>' $Range 2>$null | Sort-Object -Unique)
+        $authors = @((Invoke-GitText -Repository $repository -Arguments ($script:GitUtf8 + @('log', '--format=%an <%ae>%n%cn <%ce>', $Range))) -split "`r?`n" |
+            Where-Object { $_ } | Sort-Object -Unique)
         Add-TextResult -Label 'commit-author' -Lines $authors
         foreach ($hit in (Invoke-Gitleaks -Arguments @('git', "--log-opts=$Range", $repository))) { $hits.Add($hit) }
     }
