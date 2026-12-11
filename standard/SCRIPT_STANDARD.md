@@ -150,8 +150,7 @@ The tool reports at `Warning` and above by default.
 
 ## Exemptions
 
-- Folders a repository sets aside for support cases and one-off project work (`support/`
-  and `projects/` in the author's repository) are graded against level 0 only
+- `support/` and `projects/` are graded against level 0 only
 - `apps/**/PSAppDeployToolkit/` and `apps/**/AppDeployToolkit/` are third-party code and
   excluded entirely
 - `**/.claude/**`, `_to_delete/**` and `Compliance/Templates/**` are excluded
