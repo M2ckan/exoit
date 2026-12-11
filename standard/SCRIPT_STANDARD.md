@@ -22,8 +22,7 @@ every script carries its own `Write-Log`. Another said every script dot-sources 
 actually in use, and a fourth was silent on both.
 
 Most scripts followed the first, a few followed the second, and every one of them was
-compliant with a documented standard. That is the failure this file is meant to end: one
-document, every rule identified, and a tool that checks them.
+compliant with a documented standard. That is the failure this file is meant to end.
 
 ---
 
@@ -272,20 +271,21 @@ keeps state creates the folder when it first writes.
 
 ## Grading a script
 
-Run the grader with PowerShell 7. Relative paths resolve against the repository root, the
-folder two levels above the grader, so the commands work from any current directory. With
-no `-Path`, the grader takes those of `src`, `tools` and `repotools` that exist under the
-repository root, else the current directory.
+Run the grader with PowerShell 7, from the repository root. Relative `-Path` values resolve
+against the repository root, the folder two levels above the grader. With no `-Path`, the
+grader takes those of `src`, `tools` and `repotools` that exist under the repository root,
+else the current directory.
 
 ```powershell
-# one script (in the public repository the grader is standard/Compliance/)
-pwsh -NoProfile -File Compliance/Test-ScriptCompliance.ps1 -Path scripts/Get-Foo.ps1
+# the author's repository (grader in repotools/Compliance): one script, from its root
+pwsh -NoProfile -File repotools/Compliance/Test-ScriptCompliance.ps1 -Path src/Entra/Get-Foo.ps1
 
-# a folder, everything including Info
-pwsh -NoProfile -File Compliance/Test-ScriptCompliance.ps1 -Path scripts -Severity Info
+# the public repository (grader in standard/Compliance): every published script, from its root
+pwsh -NoProfile -File standard/Compliance/Test-ScriptCompliance.ps1 -Path scripts
 
-# what changed since the last baseline
-pwsh -NoProfile -File Compliance/Test-ScriptCompliance.ps1 -CompareBaseline
+# add -Severity Info to include Info findings, or -CompareBaseline for what changed
+# since the last baseline
+pwsh -NoProfile -File <grader folder>/Test-ScriptCompliance.ps1 -Path scripts -Severity Info
 ```
 
 Exit codes: `0` no errors, `1` errors found, `2` the tool itself failed.
