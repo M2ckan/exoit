@@ -155,17 +155,22 @@ function Get-BuiltInRule {
 function Get-DenylistRule {
     param([hashtable]$Denylist)
     $rules = @()
+    # A letter or a digit next to an entry makes it part of a longer name; a hyphen or an
+    # underscore does not, so ACME is found in ACME-PC01 and acme_srv but not in ACMEVILLE.
+    # A domain keeps the hyphen and underscore as label characters, so acme.example is not
+    # found in my-acme.example.
+    $nameEdge = '[\p{L}\p{N}]'
     $sets = @(
-        @{ Name = 'Denylist.Word';   Items = $Denylist.Words }
-        @{ Name = 'Denylist.Domain'; Items = $Denylist.Domains }
-        @{ Name = 'Denylist.Host';   Items = $Denylist.Hosts }
-        @{ Name = 'Denylist.Guid';   Items = $Denylist.Guids }
+        @{ Name = 'Denylist.Word';   Items = $Denylist.Words;   Edge = $nameEdge }
+        @{ Name = 'Denylist.Domain'; Items = $Denylist.Domains; Edge = '[\w-]' }
+        @{ Name = 'Denylist.Host';   Items = $Denylist.Hosts;   Edge = $nameEdge }
+        @{ Name = 'Denylist.Guid';   Items = $Denylist.Guids;   Edge = $nameEdge }
     )
     foreach ($set in $sets) {
         $items = @($set.Items | Where-Object { $_ })
         if ($items.Count -eq 0) { continue }
         $alternation = ($items | ForEach-Object { [regex]::Escape($_) }) -join '|'
-        $rules += New-Rule $set.Name "(?<![\w-])(?:$alternation)(?![\w-])"
+        $rules += New-Rule $set.Name "(?<!$($set.Edge))(?:$alternation)(?!$($set.Edge))"
     }
     return $rules
 }
@@ -248,6 +253,8 @@ function Test-Allowed {
 function Find-Hit {
     param([string]$Label, [string[]]$Lines, [object[]]$Rules, [hashtable]$Denylist)
     $hits = [System.Collections.Generic.List[object]]::new()
+    # An empty file arrives as $null: no lines, no hits.
+    if ($null -eq $Lines) { return $hits }
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         $line = $Lines[$i]
         if ([string]::IsNullOrEmpty($line)) { continue }
