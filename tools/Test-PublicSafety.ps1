@@ -185,9 +185,16 @@
         compressed or encoded. Submodules and files with a skipped extension are not read.
       - A file with NUL bytes above -MaxBinarySize blocks the hooks and the publish tool;
         they cannot raise the limit.
-      - Commit messages and author and committer identities are read from git as UTF-8
-        bytes, with -c i18n.logOutputEncoding=UTF-8 so a repository setting cannot change
-        what is scanned. The repository root and the exoit.denylist path that git reports
+      - Commit messages and author and committer identities are requested from git as
+        UTF-8 (-c i18n.logOutputEncoding=UTF-8) and read as UTF-8 bytes. In -Staged,
+        -Range and -TextFile a repository whose i18n.commitEncoding is not UTF-8 is
+        refused with exit 2. A commit already stored with a wrong encoding label (UTF-8
+        bytes labelled latin1, for example) is read wrongly, and a non-ASCII listed word
+        in it can be missed; this is not detected.
+      - -TextFile (the commit-msg hook) reads the message file as UTF-8, so a message
+        file written in another encoding can hide a non-ASCII listed word from that hook;
+        the later -Range scan reads the stored commit.
+      - The repository root and the exoit.denylist path that git reports
         are read as console text: a path with non-ASCII letters can come out mangled, and
         the scan then stops with exit 2.
       - Not seen in ordinary text, one form each:
@@ -602,7 +609,7 @@ function Get-ByteOrderMark {
 }
 
 function Invoke-GitText {
-    param([string]$Repository, [string[]]$Arguments)
+    param([string]$Repository, [string[]]$Arguments, [int[]]$AllowedExitCodes = @(0))
     # Output read as UTF-8 bytes, not through PowerShell's console decoding.
     $info = [System.Diagnostics.ProcessStartInfo]::new('git')
     foreach ($argument in @('-C', $Repository) + $Arguments) { $info.ArgumentList.Add($argument) }
@@ -619,8 +626,19 @@ function Invoke-GitText {
         $code = $process.ExitCode
     }
     finally { $process.Dispose() }
-    if ($code -ne 0) { Stop-Scanner 2 "git $($Arguments -join ' ') failed in $Repository. Fetch first if a remote commit is unknown locally." }
+    if ($AllowedExitCodes -notcontains $code) { Stop-Scanner 2 "git $($Arguments -join ' ') failed in $Repository. Fetch first if a remote commit is unknown locally." }
     return [System.Text.UTF8Encoding]::new($false).GetString($buffer.ToArray())
+}
+
+function Assert-CommitEncoding {
+    # Commit text is requested from git as UTF-8. With i18n.commitEncoding set to anything
+    # else, git labels new UTF-8 commits with that encoding and then converts them a second
+    # time on output, so a listed word can be missed: refuse instead of scanning wrongly.
+    # git config --get exits 1 when the option is unset.
+    $value = (Invoke-GitText -Repository $repository -Arguments @('config', '--get', 'i18n.commitEncoding') -AllowedExitCodes 0, 1).Trim()
+    if ($value -eq '' -or $value -in 'utf-8', 'utf8') { return }
+    $shown = if ($value -match '^[A-Za-z0-9._-]{1,40}$') { $value } else { 'a non-standard value' }
+    Stop-Scanner 2 ("The repository stores commit text with i18n.commitEncoding={0}; this scanner reads commit text as UTF-8 only. Unset the option (git config --unset i18n.commitEncoding) and scan again." -f $shown)
 }
 
 function ConvertFrom-RawDiff {
@@ -733,6 +751,7 @@ function Invoke-Gitleaks {
 # ---------------------------------------------------------------------------------------
 
 $repository = Resolve-Repository
+if ($PSCmdlet.ParameterSetName -in 'Staged', 'Range', 'TextFile') { Assert-CommitEncoding }
 $denylist = Get-Denylist -Repository $repository
 $script:DenylistRules = @(Get-DenylistRule -Denylist $denylist)
 $script:DenylistNetworks = @($denylist.Networks)
