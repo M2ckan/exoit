@@ -4,7 +4,7 @@ function Get-LoggingContract {
         Returns the current Infra.Logging contract: version, template body and body hash.
 
     .DESCRIPTION
-        Reads repotools/Compliance/Templates/Infra.Logging.<version>.ps1 once per module
+        Reads Templates/Infra.Logging.<version>.ps1 from the Compliance folder, next to this module, once per module
         load and caches the result. STD-025 compares every embedded block against this
         hash, and Update-EmbeddedLogging.ps1 writes blocks from this body, so the grader
         and the generator cannot disagree about what "current" means.

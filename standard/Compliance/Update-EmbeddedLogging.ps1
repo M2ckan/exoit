@@ -5,7 +5,7 @@
     Generates the Infra.Logging block into every script declaring Standalone: Yes.
 
 .DESCRIPTION
-    Reads the canonical contract from repotools/Compliance/Templates/Infra.Logging.v1.ps1
+    Reads the canonical contract from Templates/Infra.Logging.v1.ps1 in this tool's own folder
     and writes it into each target script between #region and #endregion markers, recording
     a sha256 of the body so a later hand edit is detectable.
 
@@ -23,7 +23,8 @@
 
 .PARAMETER Path
     Files or directories to process. Defaults to those of src, tools and repotools that exist under the repository root
-    (two levels above this script), else the current directory.
+    (two levels above this script), else the current directory. -WhatIf shows what would change.
+    With no -Path and none of those folders present, the tool works on the current directory.
 
 .PARAMETER LogRoot
     Root for log files.
@@ -35,8 +36,9 @@
     Root for reports.
 
 .EXAMPLE
-    .\Update-EmbeddedLogging.ps1 -Path ..\..\src\Entra -WhatIf
-    Prints the whole plan without writing.
+    .\Update-EmbeddedLogging.ps1 -Path src\Entra -WhatIf
+    Prints the whole plan without writing. A relative -Path resolves against the repository root,
+    two levels above this script.
 
 .NOTES
     Author:     Marcus Mattsson
