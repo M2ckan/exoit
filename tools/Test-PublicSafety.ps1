@@ -29,14 +29,23 @@
     Text in UTF-8, or in UTF-16 or UTF-32 with a byte order mark, is decoded and scanned.
     A file with a NUL byte in its first 8000 bytes and no byte order mark is read as
     UTF-16 when it has that shape (nearly every other byte zero, the rest printable);
-    otherwise it is binary and is not scanned. Submodule entries are not scanned either.
+    otherwise it is reported as not scanned (binary). Every file with a NUL byte is also
+    scanned once more with its NUL bytes removed, read as UTF-8, so an ASCII name inside
+    UTF-32, mostly non-Latin UTF-16, mixed or binary content is still found; such a file is
+    still listed as not scanned unless its start and end both decode as text. Submodule
+    entries are not scanned. The name of an image or font file (the skipped extensions) is
+    not checked by the e-mail rule, so a retina image name (logo, an at sign, 2x) is not an
+    address. gitleaks findings show
+    the first four characters of the secret only.
     Files with a guarded extension (scr, dll, exe, msi, msix, msu, pfx, p12, cer, crt,
     der, jks, ppk) fail unless their repository-relative path is listed in the file
     .publicsafety-allow at the repository root. (No line in this help block may start
     with a dot: the help parser would read it as a keyword and drop the topic.)
 
     The scanner fails closed: a missing or malformed denylist, a missing gitleaks, a git
-    error or any other error while scanning is exit code 2 and blocks like a hit. There
+    error, a change list from git that it cannot parse, or any other error while scanning
+    is exit code 2 and blocks like a hit. Errors before the denylist is loaded print fixed
+    text only (no path, no exception message), since nothing can be masked yet. There
     is no bypass switch. Fix the finding, the denylist or the pattern.
 
 .PARAMETER Path
@@ -133,10 +142,17 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+# Until the denylist is loaded nothing can be masked, so errors print fixed text only.
+$script:DenylistLoaded = $false
 
 # Any error that is not handled is a failed scan, not a hit: exit 2, as the help promises.
 trap {
-    Write-Host "ERROR: Scanning failed: $(Protect-Text $_.Exception.Message)" -ForegroundColor Red
+    if ($script:DenylistLoaded) {
+        Write-Host "ERROR: Scanning failed: $(Protect-Text $_.Exception.Message)" -ForegroundColor Red
+    }
+    else {
+        Write-Host ('ERROR: Scanning failed before the denylist was loaded: {0}. The message is not shown; it could hold a private name.' -f $_.Exception.GetType().FullName) -ForegroundColor Red
+    }
     exit 2
 }
 
@@ -178,7 +194,10 @@ function Protect-Text {
 }
 
 function Stop-Scanner {
-    param([int]$Code, [string]$Message)
+    # Message is fixed text. Detail (a path, a revision) is shown only once the denylist is
+    # loaded, and then masked.
+    param([int]$Code, [string]$Message, [string]$Detail)
+    if ($Detail -and $script:DenylistLoaded) { $Message = "$Message $Detail" }
     Write-Host "ERROR: $(Protect-Text $Message)" -ForegroundColor Red
     exit $Code
 }
@@ -209,13 +228,6 @@ function Get-BuiltInRule {
 
 function Get-DenylistRule {
     param([hashtable]$Denylist)
-    $hostList = @($Denylist.Hosts)
-    for ($i = 0; $i -lt $hostList.Count; $i++) {
-        $entry = [string]$hostList[$i]
-        if (-not [string]::IsNullOrWhiteSpace($entry) -and $entry.Trim().EndsWith('-')) {
-            Stop-Scanner 2 "Denylist Hosts entry $($i + 1) (counted from 1) ends in a hyphen. A Hosts entry is a prefix; remove the trailing hyphen."
-        }
-    }
     $rules = @()
     # A letter or a digit next to an entry makes it part of a longer name; a hyphen or an
     # underscore does not, so ACME is found in ACME-PC01 and acme_srv but not in ACMEVILLE.
@@ -229,7 +241,7 @@ function Get-DenylistRule {
         @{ Name = 'Denylist.Guid';   Items = $Denylist.Guids;   Before = $nameEdge; After = $nameEdge }
     )
     foreach ($set in $sets) {
-        $items = @($set.Items | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Trim() })
+        $items = @($set.Items)
         if ($items.Count -eq 0) { continue }
         $alternation = ($items | ForEach-Object { [regex]::Escape($_) }) -join '|'
         $pattern = "(?<!$($set.Before))(?:$alternation)"
@@ -240,9 +252,13 @@ function Get-DenylistRule {
 }
 
 function Resolve-Repository {
-    if ($RepositoryPath) { return (Resolve-Path -LiteralPath $RepositoryPath).Path }
+    # Runs before the denylist is loaded: messages name the parameter, never the path.
+    if ($RepositoryPath) {
+        if (-not (Test-Path -LiteralPath $RepositoryPath -PathType Container)) { Stop-Scanner 2 'The -RepositoryPath folder was not found.' }
+        return (Resolve-Path -LiteralPath $RepositoryPath).Path
+    }
     $start = if ($PSCmdlet.ParameterSetName -eq 'Path') { $Path[0] } else { (Get-Location).Path }
-    if (-not (Test-Path -LiteralPath $start)) { Stop-Scanner 2 "Path not found: $start" }
+    if (-not (Test-Path -LiteralPath $start)) { Stop-Scanner 2 'The first -Path entry was not found.' }
     if (Test-Path -LiteralPath $start -PathType Leaf) { $start = [System.IO.Path]::GetDirectoryName((Resolve-Path -LiteralPath $start).Path) }
     $top = git -C $start rev-parse --show-toplevel 2>$null
     if ($LASTEXITCODE -eq 0 -and $top) { return (Resolve-Path -LiteralPath $top).Path }
@@ -257,12 +273,29 @@ function Get-Denylist {
         if ($LASTEXITCODE -ne 0) { $file = $null }
     }
     if (-not $file) { Stop-Scanner 2 'No denylist. Pass -DenylistPath or set git config exoit.denylist (tools/Install-Guard.ps1 does).' }
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-Scanner 2 "Denylist not found: $file" }
-    $data = Import-PowerShellDataFile -LiteralPath $file
-    foreach ($key in 'Words', 'Domains', 'Hosts', 'Networks', 'Guids', 'Allow') {
-        if (-not $data.ContainsKey($key)) { $data[$key] = @() }
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { Stop-Scanner 2 'The denylist file was not found (from -DenylistPath or git config exoit.denylist).' }
+    # An error here can quote the whole file (Import-PowerShellDataFile echoes a dynamic
+    # expression with its context), so only the exception type is shown.
+    try {
+        $data = Import-PowerShellDataFile -LiteralPath $file
+        $clean = @{}
+        foreach ($key in 'Words', 'Domains', 'Hosts', 'Networks', 'Guids', 'Allow') {
+            $list = @(if ($data.ContainsKey($key)) { $data[$key] | ForEach-Object { [string]$_ } })
+            if ($key -eq 'Hosts') {
+                for ($i = 0; $i -lt $list.Count; $i++) {
+                    if (-not [string]::IsNullOrWhiteSpace($list[$i]) -and $list[$i].Trim().EndsWith('-')) {
+                        Stop-Scanner 2 "Denylist Hosts entry $($i + 1) (counted from 1) ends in a hyphen. A Hosts entry is a prefix; remove the trailing hyphen."
+                    }
+                }
+            }
+            # Blank or whitespace-only entries are ignored in every list.
+            $clean[$key] = @($list | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { $_.Trim() })
+        }
     }
-    return $data
+    catch {
+        Stop-Scanner 2 ('The denylist could not be read: {0}. Fix the file; its content is not shown.' -f $_.Exception.GetType().FullName)
+    }
+    return $clean
 }
 
 function Get-AllowedBinary {
@@ -361,13 +394,13 @@ function Test-WideTextBom {
 }
 
 function Get-Utf16ByteOrder {
-    param([byte[]]$Bytes, [int]$Length)
+    param([byte[]]$Bytes, [int]$Offset, [int]$Length)
     # UTF-16 without a byte order mark: in nearly every pair one byte is zero (the high byte
     # of a Latin character) and the other is printable. LE puts the zero second, BE first.
     $pairs = [Math]::Floor($Length / 2)
     if ($pairs -lt 1) { return $null }
     $zeroSecond = 0; $zeroFirst = 0; $printFirst = 0; $printSecond = 0
-    for ($i = 0; $i -lt $pairs * 2; $i += 2) {
+    for ($i = $Offset; $i -lt $Offset + $pairs * 2; $i += 2) {
         $first = $Bytes[$i]; $second = $Bytes[$i + 1]
         if ($second -eq 0) { $zeroSecond++ }
         if ($first -eq 0) { $zeroFirst++ }
@@ -382,21 +415,36 @@ function Get-Utf16ByteOrder {
 
 function ConvertFrom-ContentByte {
     param([byte[]]$Bytes)
-    if ($Bytes.Length -eq 0) { return [pscustomobject]@{ Kind = 'text'; Lines = @() } }
+    # Kind 'text' means the whole file was decoded; 'skip' means it is reported as not
+    # scanned. Lines is the decoded text, if any. Stripped is a second view for any file with
+    # a NUL byte: the NUL bytes removed and the rest read as UTF-8, so ASCII inside UTF-16,
+    # UTF-32, mixed or binary content is still scanned.
+    if ($Bytes.Length -eq 0) { return [pscustomobject]@{ Kind = 'text'; Lines = @(); Stripped = $null } }
+    $stripped = $null
+    if ([Array]::IndexOf($Bytes, [byte]0) -ge 0) {
+        $latin1 = [System.Text.Encoding]::Latin1
+        $kept = $latin1.GetBytes($latin1.GetString($Bytes).Replace([string][char]0, ''))
+        $stripped = @([System.Text.UTF8Encoding]::new($false).GetString($kept) -split "`r?`n")
+    }
     $headLength = [Math]::Min(8000, $Bytes.Length)
     if ((Test-WideTextBom $Bytes) -or [Array]::IndexOf($Bytes, [byte]0, 0, $headLength) -lt 0) {
         # The reader honours a UTF-8, UTF-16 or UTF-32 byte order mark and reads UTF-8 without one.
         $reader = [System.IO.StreamReader]::new([System.IO.MemoryStream]::new($Bytes), [System.Text.UTF8Encoding]::new($false), $true)
         try { $content = $reader.ReadToEnd() }
         finally { $reader.Dispose() }
-        return [pscustomobject]@{ Kind = 'text'; Lines = @($content -split "`r?`n") }
+        return [pscustomobject]@{ Kind = 'text'; Lines = @($content -split "`r?`n"); Stripped = $stripped }
     }
-    $order = Get-Utf16ByteOrder -Bytes $Bytes -Length $headLength
+    $order = Get-Utf16ByteOrder -Bytes $Bytes -Offset 0 -Length $headLength
     if ($order) {
         $content = [System.Text.UnicodeEncoding]::new($order -eq 'BE', $false).GetString($Bytes)
-        return [pscustomobject]@{ Kind = 'text'; Lines = @($content -split "`r?`n") }
+        # Fully scanned only when the end of the file has the same shape as the start.
+        $tailStart = [Math]::Max(0, $Bytes.Length - 8000)
+        if ($tailStart % 2 -eq 1) { $tailStart-- }
+        $tailOrder = Get-Utf16ByteOrder -Bytes $Bytes -Offset $tailStart -Length ($Bytes.Length - $tailStart)
+        $kind = if ($tailOrder -eq $order) { 'text' } else { 'skip' }
+        return [pscustomobject]@{ Kind = $kind; Lines = @($content -split "`r?`n"); Stripped = $stripped }
     }
-    return [pscustomobject]@{ Kind = 'skip'; Lines = @() }
+    return [pscustomobject]@{ Kind = 'skip'; Lines = @(); Stripped = $stripped }
 }
 
 function Invoke-GitText {
@@ -426,6 +474,8 @@ function ConvertFrom-RawDiff {
     # git --raw -z: ":<old mode> <new mode> <old id> <new id> <status>" NUL path NUL, and for
     # a rename or copy NUL old path NUL new path NUL. git log puts "\x01<commit>" NUL before
     # each commit's entries (the format given by the caller).
+    # Anything else fails closed: a list the scanner cannot read is not a clean list.
+    $unreadable = 'git produced a change list the scanner does not understand. Nothing was scanned.'
     $entries = [System.Collections.Generic.List[object]]::new()
     $commit = $null
     $tokens = $Raw -split "`0"
@@ -433,11 +483,19 @@ function ConvertFrom-RawDiff {
         $token = $tokens[$i].TrimStart("`n")
         if ($token.Length -eq 0) { continue }
         # Compare characters, not strings: a culture-aware StartsWith ignores the \x01 marker.
-        if ($token[0] -eq [char]1) { $commit = $token.Substring(1); continue }
-        if ($token[0] -ne [char]':') { continue }
+        if ($token[0] -eq [char]1) {
+            $commit = $token.Substring(1)
+            if ($commit -notmatch '^[0-9a-f]{40,64}$') { Stop-Scanner 2 $unreadable }
+            continue
+        }
+        if ($token[0] -ne [char]':') { Stop-Scanner 2 $unreadable }
         $fields = $token.Substring(1) -split ' '
-        $entryPath = $tokens[++$i]
-        if ($fields[4] -match '^[RC]') { $entryPath = $tokens[++$i] }
+        if ($fields.Count -ne 5 -or $fields[3] -notmatch '^[0-9a-f]{40,64}$' -or $fields[4] -notmatch '^[ACDMRTUX]\d*$') { Stop-Scanner 2 $unreadable }
+        $pathCount = if ($fields[4] -match '^[RC]') { 2 } else { 1 }
+        if ($i + $pathCount -ge $tokens.Count) { Stop-Scanner 2 $unreadable }
+        $i += $pathCount
+        $entryPath = $tokens[$i]
+        if ([string]::IsNullOrEmpty($entryPath)) { Stop-Scanner 2 $unreadable }
         $entries.Add([pscustomobject]@{ Commit = $commit; Mode = $fields[1]; Id = $fields[3]; Path = $entryPath })
     }
     return , $entries
@@ -523,8 +581,11 @@ function Invoke-Gitleaks {
 $repository = Resolve-Repository
 $denylist = Get-Denylist -Repository $repository
 $script:DenylistRules = @(Get-DenylistRule -Denylist $denylist)
-$script:DenylistNetworks = @($denylist.Networks | Where-Object { $_ })
+$script:DenylistNetworks = @($denylist.Networks)
+$script:DenylistLoaded = $true
 $rules = @(Get-BuiltInRule) + $script:DenylistRules
+# An image or font name with an at sign (a retina suffix) is not an e-mail address.
+$pathRulesForSkipped = @($rules | Where-Object { $_.Name -ne 'Email' })
 $allowedBinaries = Get-AllowedBinary -Repository $repository
 
 $hits = [System.Collections.Generic.List[object]]::new()
@@ -544,9 +605,24 @@ function Add-FileResult {
     }
 }
 
+function Add-ContentResult {
+    param([string]$Label, [object]$Content)
+    # The decoded text and, for a file with NUL bytes, the stripped view; one hit per line,
+    # rule and value.
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    $found = @()
+    if ($Content.Lines.Count -gt 0) { $found += @(Find-Hit -Label $Label -Lines $Content.Lines -Rules $rules -Denylist $denylist) }
+    if ($null -ne $Content.Stripped) { $found += @(Find-Hit -Label $Label -Lines $Content.Stripped -Rules $rules -Denylist $denylist) }
+    foreach ($hit in $found) {
+        if ($seen.Add(('{0}|{1}|{2}' -f $hit.Line, $hit.Rule, $hit.Match))) { $hits.Add($hit) }
+    }
+    if ($Content.Kind -ne 'text') { $notScanned.Add($Label) }
+}
+
 function Add-PathNameResult {
     param([string]$Label, [string]$RelativePath)
-    foreach ($hit in (Find-Hit -Label "$Label (path name)" -Lines @($RelativePath) -Rules $rules -Denylist $denylist)) { $hits.Add($hit) }
+    $pathRules = if ((Get-ExtensionKind -RelativePath $RelativePath) -eq 'skip') { $pathRulesForSkipped } else { $rules }
+    foreach ($hit in (Find-Hit -Label "$Label (path name)" -Lines @($RelativePath) -Rules $pathRules -Denylist $denylist)) { $hits.Add($hit) }
 }
 
 function Add-GitEntryResult {
@@ -555,13 +631,15 @@ function Add-GitEntryResult {
     Add-PathNameResult -Label $label -RelativePath $Entry.Path
     if ($Entry.Mode -eq '160000') { $submodules.Add($label); return }
     $kind = Get-ExtensionKind -RelativePath $Entry.Path
-    $lines = @()
-    if (-not $kind) {
-        $content = ConvertFrom-ContentByte -Bytes (Read-GitBlob -Repository $repository -Id $Entry.Id)
-        $kind = $content.Kind
-        $lines = $content.Lines
-    }
-    Add-FileResult -Label $label -RelativePath $Entry.Path -Kind $kind -Lines $lines
+    if ($kind) { Add-FileResult -Label $label -RelativePath $Entry.Path -Kind $kind -Lines @() }
+    else { Add-ContentResult -Label $label -Content (ConvertFrom-ContentByte -Bytes (Read-GitBlob -Repository $repository -Id $Entry.Id)) }
+}
+
+function Hide-Secret {
+    param([string]$Value)
+    if ([string]::IsNullOrEmpty($Value)) { return $Value }
+    if ($Value.Length -le 8) { return '*' * $Value.Length }
+    return $Value.Substring(0, 4) + ('*' * ($Value.Length - 4))
 }
 
 function Add-TextResult {
@@ -572,7 +650,7 @@ function Add-TextResult {
 switch ($PSCmdlet.ParameterSetName) {
     'Path' {
         foreach ($entry in $Path) {
-            if (-not (Test-Path -LiteralPath $entry)) { Stop-Scanner 2 "Path not found: $entry" }
+            if (-not (Test-Path -LiteralPath $entry)) { Stop-Scanner 2 'A -Path entry was not found:' -Detail $entry }
             $isLeaf = Test-Path -LiteralPath $entry -PathType Leaf
             $files = if ($isLeaf) { @(Get-Item -LiteralPath $entry) }
                      else { @(Get-ChildItem -LiteralPath $entry -File -Recurse -Force | Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' }) }
@@ -580,13 +658,8 @@ switch ($PSCmdlet.ParameterSetName) {
                 $label = [System.IO.Path]::GetRelativePath($repository, $file.FullName)
                 Add-PathNameResult -Label $label -RelativePath $label
                 $kind = Get-ExtensionKind -RelativePath $label
-                $lines = @()
-                if (-not $kind) {
-                    $content = ConvertFrom-ContentByte -Bytes ([System.IO.File]::ReadAllBytes($file.FullName))
-                    $kind = $content.Kind
-                    $lines = $content.Lines
-                }
-                Add-FileResult -Label $label -RelativePath $label -Kind $kind -Lines $lines
+                if ($kind) { Add-FileResult -Label $label -RelativePath $label -Kind $kind -Lines @() }
+                else { Add-ContentResult -Label $label -Content (ConvertFrom-ContentByte -Bytes ([System.IO.File]::ReadAllBytes($file.FullName))) }
             }
             foreach ($hit in (Invoke-Gitleaks -Arguments @('dir', (Resolve-Path -LiteralPath $entry).Path))) { $hits.Add($hit) }
         }
@@ -629,7 +702,9 @@ switch ($PSCmdlet.ParameterSetName) {
 Stop-GitBlobReader
 
 foreach ($hit in ($hits | Sort-Object Path, Line, Rule)) {
-    $shown = if ($hit.Rule -like 'Denylist.*') { Get-MaskedValue ([string]$hit.Match) } else { Protect-Text ([string]$hit.Match) }
+    $shown = if ($hit.Rule -like 'Denylist.*') { Get-MaskedValue ([string]$hit.Match) }
+             elseif ($hit.Rule -like 'gitleaks*') { Protect-Text (Hide-Secret ([string]$hit.Match)) }
+             else { Protect-Text ([string]$hit.Match) }
     Write-Host ('{0}:{1}  {2}  {3}' -f (Protect-Text ([string]$hit.Path)), $hit.Line, $hit.Rule, $shown) -ForegroundColor Yellow
 }
 if ($notScanned.Count -gt 0) {
