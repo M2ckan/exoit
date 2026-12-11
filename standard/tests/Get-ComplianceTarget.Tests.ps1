@@ -61,7 +61,7 @@ Describe 'Get-ComplianceTarget' {
     }
 
     It 'keeps a script with its own param block even when it sits under a module directory' {
-        # src/M365/Onboarding/Modules/* is this shape: real scripts next to a Common.psm1.
+        # A module with entry scripts is this shape: real scripts next to a Common.psm1.
         $target = Get-ComplianceTarget -RepoRoot $script:Root -Path 'tools'
         $target.Files.Name | Should -Contain 'Run-Thing.ps1'
     }
