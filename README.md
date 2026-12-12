@@ -175,12 +175,11 @@ and pull request.
 
 `tools/Install-Guard.ps1` was built for this repository and my site repository; read it and run it
 with `-WhatIf` before you use it elsewhere. It sets two git config values and installs gitleaks
-with winget if missing. If the repository has `.githooks/pre-commit`,
-it only points `core.hooksPath` there: in yours, none of the guard's hooks is installed, yet the
-closing smoke test passes. Otherwise it overwrites `.git/hooks/pre-commit`, `commit-msg` and
-`pre-push` without a backup, and `-Uninstall` (which still requires `-DenylistPath`) deletes those
-three files whoever wrote them. With your own `core.hooksPath` (husky and similar), git ignores
-`.git/hooks`, so the copied hooks never run.
+with winget if missing. In another repository it copies its three hooks to `.git/hooks`. It stops
+before changing anything if one of `pre-commit`, `commit-msg` or `pre-push` is already there and
+is not a guard hook, or if `core.hooksPath` is set (husky and similar), because git would then
+never run the copies: add the scanner call to your own hooks by hand. `-Uninstall` removes only
+the guard's hooks and config.
 
 It is a net for my mistakes, not a guarantee. Among other things it misses a listed name directly
 next to a letter or a digit, other written forms of a listed value (decomposed Unicode,

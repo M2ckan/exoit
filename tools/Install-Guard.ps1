@@ -5,23 +5,30 @@
     Wires the public safety guard into a git clone: hooks, git config and gitleaks.
 
 .DESCRIPTION
-    For the repository that carries the .githooks folder (this one) sets core.hooksPath to
-    it. For any other repository copies pre-commit, commit-msg and pre-push into the hooks
-    folder of its git directory. Sets git config exoit.denylist and exoit.scanner so the
-    hooks find what they need, installs gitleaks through winget when missing, and ends with
-    a smoke test of the scanner.
+    For a repository that carries the guard's own .githooks folder (this one) sets
+    core.hooksPath to it. For any other repository copies pre-commit, commit-msg and pre-push
+    into the hooks folder of its git directory. Sets git config exoit.denylist and
+    exoit.scanner so the hooks find what they need, installs gitleaks through winget when
+    missing, and ends with a smoke test of the scanner.
+
+    It stops before changing anything when the guard would not run or would destroy
+    something: when the other repository has core.hooksPath set (git then ignores the hooks
+    folder of the git directory), and when one of the three hook files exists there and is
+    not a guard hook. Add the guard's call to those hooks by hand instead. There is no
+    switch that overrides this.
 
 .PARAMETER Repository
     The clone to configure. Defaults to the repository this script lives in.
 
 .PARAMETER DenylistPath
-    The private denylist (a psd1 file). Must exist.
+    The private denylist (a psd1 file). Must exist. Not needed with -Uninstall.
 
 .PARAMETER ScannerPath
     Test-PublicSafety.ps1. Defaults to the one next to this script.
 
 .PARAMETER Uninstall
-    Remove the hooks and the git config again.
+    Remove the guard's hooks and the git config again. A hook file that is not a guard hook
+    is left in place, and core.hooksPath is unset only when it points at .githooks.
 
 .PARAMETER SkipGitleaksInstall
     Do not try winget when gitleaks is missing. The smoke test then fails, on purpose.
@@ -43,7 +50,7 @@ param(
     [Parameter()]
     [string]$Repository = (Split-Path -Parent $PSScriptRoot),
 
-    [Parameter(Mandatory)]
+    [Parameter()]
     [string]$DenylistPath,
 
     [Parameter()]
@@ -67,23 +74,58 @@ $repository = (Resolve-Path -LiteralPath $Repository).Path
 $null = git -C $repository rev-parse --git-dir 2>$null
 if ($LASTEXITCODE -ne 0) { throw "Not a git repository: $repository" }
 $gitDir = (git -C $repository rev-parse --path-format=absolute --git-dir).Trim()
-$carriesHooks = Test-Path -LiteralPath (Join-Path $repository '.githooks\pre-commit') -PathType Leaf
+# A guard hook is recognised by the git config key it reads.
+$guardMarker = 'exoit.scanner'
+function Test-GuardHook {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $text = Get-Content -LiteralPath $Path -Raw
+    return ($null -ne $text -and $text.Contains($guardMarker))
+}
+
+$carriesHooks = Test-GuardHook -Path (Join-Path $repository '.githooks\pre-commit')
+$hooksPathSetting = git -C $repository config --get core.hooksPath 2>$null
+if ($LASTEXITCODE -ne 0) { $hooksPathSetting = $null }
 
 if ($Uninstall) {
     if ($PSCmdlet.ShouldProcess($repository, 'Remove guard hooks and git config')) {
         git -C $repository config --unset exoit.denylist 2>$null
         git -C $repository config --unset exoit.scanner 2>$null
-        if ($carriesHooks) { git -C $repository config --unset core.hooksPath 2>$null }
-        else { foreach ($name in $hookNames) { Remove-Item -LiteralPath (Join-Path $gitDir "hooks\$name") -ErrorAction SilentlyContinue } }
+        if ($carriesHooks) {
+            if ($hooksPathSetting -eq '.githooks') { git -C $repository config --unset core.hooksPath 2>$null }
+        }
+        else {
+            foreach ($name in $hookNames) {
+                $target = Join-Path $gitDir "hooks\$name"
+                if (Test-GuardHook -Path $target) { Remove-Item -LiteralPath $target }
+                elseif (Test-Path -LiteralPath $target -PathType Leaf) { Write-Warning "Left in place, not a guard hook: $target" }
+            }
+        }
         Write-Host "Guard removed from $repository"
     }
     return
 }
 
+if (-not $DenylistPath) { throw '-DenylistPath is required unless -Uninstall is given.' }
 if (-not (Test-Path -LiteralPath $DenylistPath -PathType Leaf)) { throw "Denylist not found: $DenylistPath" }
 if (-not (Test-Path -LiteralPath $ScannerPath -PathType Leaf)) { throw "Scanner not found: $ScannerPath" }
 $denylist = (Resolve-Path -LiteralPath $DenylistPath).Path
 $scanner = (Resolve-Path -LiteralPath $ScannerPath).Path
+
+if (-not $carriesHooks) {
+    if ($hooksPathSetting) {
+        throw ("core.hooksPath is set to '$hooksPathSetting' in $repository, so git ignores the hooks folder of the git directory " +
+            'and copied hooks would never run. Nothing was changed. Call the scanner from your own hooks instead (see .githooks for the three calls).')
+    }
+    $foreign = @(foreach ($name in $hookNames) {
+            $target = Join-Path $gitDir "hooks\$name"
+            if ((Test-Path -LiteralPath $target -PathType Leaf) -and -not (Test-GuardHook -Path $target)) { $target }
+        })
+    if ($foreign.Count -gt 0) {
+        throw ("These hooks exist and are not guard hooks: $($foreign -join ', '). Nothing was changed. " +
+            'Add the scanner call to them by hand (see .githooks for the three calls), or move them away first.')
+    }
+}
 
 if ($PSCmdlet.ShouldProcess($repository, "Set exoit.denylist=$denylist and exoit.scanner=$scanner")) {
     git -C $repository config exoit.denylist $denylist
