@@ -52,7 +52,7 @@
     Root for exports.
 
 .PARAMETER ReportRoot
-    Root for reports. Not used by this script; present for the repository standard.
+    Root for reports. Not used by this script; accepted for compatibility with the shared logging block.
 
 .EXAMPLE
     Connect-ExchangeOnline; Connect-MgGraph -Scopes AuditLog.Read.All, Directory.Read.All
@@ -66,6 +66,18 @@
 
     Required roles: Global Reader (or Security Reader plus View-Only Organization Management)
     Graph scopes:   AuditLog.Read.All, Directory.Read.All
+
+    The sign-in query uses Microsoft Graph v1.0 auditLogs/signIns, which returns sign-ins
+    that are interactive in nature (a user name and password passed in the request) and
+    successful federated sign-ins. A client that authenticates to SMTP with OAuth and
+    renews with a refresh token produces non-interactive sign-ins, which this query does
+    not return, so absence from this report does not prove that nothing uses SMTP AUTH.
+    Sources: Microsoft Learn, "List signIns" (Graph v1.0) and "How to analyze activity
+    logs with Microsoft Graph". This limit follows from the documentation and has not been
+    confirmed by a run.
+
+    The check for an existing Exchange Online session matches the commercial cloud
+    endpoint only; in a sovereign cloud the script reconnects.
 #>
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console echo of the log line and the fatal-error fallback when logging itself failed; the host display is the intended output')]
