@@ -116,6 +116,18 @@
     server where this repository is absent.
 
     State file: C:\ProgramData\Scripts\State\Remove-StaleADComputers\disabled-computers.json
+
+    Disable mode writes the state file once, after the last computer. A run that stops
+    part-way (Ctrl+C at a confirmation prompt, a closed window) records none of the
+    computers it already disabled: they stay disabled, they are in that run's before-file,
+    and a later -Remove run does not delete them. After such a run, restore the before-file
+    with the rollback command from the run's log, then run again.
+
+    When the disable succeeds but the description write fails, the log says "Failed to
+    disable" although the computer is disabled, and it is not recorded in the state file.
+
+    The date the log names for the -Remove run is 30 days ahead, the default -GraceDays,
+    whatever -GraceDays the later removal run uses.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console echo of the log line and the fatal-error fallback when logging itself failed; the host display is the intended output')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Generated Infra.Logging block, see the script standard')]
