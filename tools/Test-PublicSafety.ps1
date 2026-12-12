@@ -26,9 +26,9 @@
     entry matches masked to its first character, so the output can be logged without
     repeating a private name; the rest stays readable, so file and line say where to look.
 
-    How file content is read (-Path, -Staged, -Range; -TextFile reads its file as text
-    with PowerShell's default decoding). The decision is made on the whole file, never on
-    a sample:
+    How file content is read (-Path, -Staged, -Range; -TextFile reads the message file as
+    UTF-8, or by its byte order mark if it has one). The decision is made on the whole
+    file, never on a sample:
       - A byte order mark (UTF-8, UTF-16 or UTF-32) decides the encoding. Content after a
         UTF-8 mark that is not valid UTF-8 is handled like the cases below that have no
         mark (listed, read again as UTF-8 with replacements and as Latin-1, or through the
@@ -187,13 +187,15 @@
         they cannot raise the limit.
       - Commit messages and author and committer identities are requested from git as
         UTF-8 (-c i18n.logOutputEncoding=UTF-8) and read as UTF-8 bytes. In -Staged,
-        -Range and -TextFile a repository whose i18n.commitEncoding is not UTF-8 is
-        refused with exit 2. A commit already stored with a wrong encoding label (UTF-8
-        bytes labelled latin1, for example) is read wrongly, and a non-ASCII listed word
-        in it can be missed; this is not detected.
-      - -TextFile (the commit-msg hook) reads the message file as UTF-8, so a message
-        file written in another encoding can hide a non-ASCII listed word from that hook;
-        the later -Range scan reads the stored commit.
+        -Range and -TextFile a repository whose i18n.commitEncoding is set to anything
+        but UTF-8, an empty value included, is refused with exit 2. A commit already
+        stored with a wrong encoding label (UTF-8 bytes labelled latin1, for example) is
+        read wrongly, and a non-ASCII listed word in it can be missed; this is not
+        detected.
+      - -TextFile (the commit-msg hook) reads the message file as UTF-8, or by its byte
+        order mark if it has one, so a message file written in another encoding without
+        a mark can hide a non-ASCII listed word from that hook; the later -Range scan
+        reads the stored commit.
       - The repository root and the exoit.denylist path that git reports
         are read as console text: a path with non-ASCII letters can come out mangled, and
         the scan then stops with exit 2.
@@ -609,7 +611,9 @@ function Get-ByteOrderMark {
 }
 
 function Invoke-GitText {
-    param([string]$Repository, [string[]]$Arguments, [int[]]$AllowedExitCodes = @(0))
+    # -FailureMessage replaces the default message on failure; {0} is the exit code. The exit
+    # code of the last call is kept in $script:GitExitCode.
+    param([string]$Repository, [string[]]$Arguments, [int[]]$AllowedExitCodes = @(0), [string]$FailureMessage)
     # Output read as UTF-8 bytes, not through PowerShell's console decoding.
     $info = [System.Diagnostics.ProcessStartInfo]::new('git')
     foreach ($argument in @('-C', $Repository) + $Arguments) { $info.ArgumentList.Add($argument) }
@@ -626,7 +630,11 @@ function Invoke-GitText {
         $code = $process.ExitCode
     }
     finally { $process.Dispose() }
-    if ($AllowedExitCodes -notcontains $code) { Stop-Scanner 2 "git $($Arguments -join ' ') failed in $Repository. Fetch first if a remote commit is unknown locally." }
+    $script:GitExitCode = $code
+    if ($AllowedExitCodes -notcontains $code) {
+        if ($FailureMessage) { Stop-Scanner 2 ($FailureMessage -f $code) }
+        Stop-Scanner 2 "git $($Arguments -join ' ') failed in $Repository. Fetch first if a remote commit is unknown locally."
+    }
     return [System.Text.UTF8Encoding]::new($false).GetString($buffer.ToArray())
 }
 
@@ -634,10 +642,14 @@ function Assert-CommitEncoding {
     # Commit text is requested from git as UTF-8. With i18n.commitEncoding set to anything
     # else, git labels new UTF-8 commits with that encoding and then converts them a second
     # time on output, so a listed word can be missed: refuse instead of scanning wrongly.
-    # git config --get exits 1 when the option is unset.
-    $value = (Invoke-GitText -Repository $repository -Arguments @('config', '--get', 'i18n.commitEncoding') -AllowedExitCodes 0, 1).Trim()
-    if ($value -eq '' -or $value -in 'utf-8', 'utf8') { return }
-    $shown = if ($value -match '^[A-Za-z0-9._-]{1,40}$') { $value } else { 'a non-standard value' }
+    # git config --get exits 1 when the option is unset and 0 when it is set, also when it is
+    # set to an empty value (git then writes an empty encoding header). Any other exit code is
+    # a git failure; it runs before the denylist is loaded, so its message names no path.
+    $value = Invoke-GitText -Repository $repository -Arguments @('config', '--get', 'i18n.commitEncoding') -AllowedExitCodes 0, 1 -FailureMessage 'git could not read its configuration for the repository being scanned (exit {0}). Fix the git configuration and scan again.'
+    if ($script:GitExitCode -eq 1) { return }
+    $value = $value.Trim()
+    if ($value -in 'utf-8', 'utf8') { return }
+    $shown = if ($value -eq '') { 'an empty value' } elseif ($value -match '^[A-Za-z0-9._-]{1,40}$') { $value } else { 'a non-standard value' }
     Stop-Scanner 2 ("The repository stores commit text with i18n.commitEncoding={0}; this scanner reads commit text as UTF-8 only. Unset the option (git config --unset i18n.commitEncoding) and scan again." -f $shown)
 }
 
