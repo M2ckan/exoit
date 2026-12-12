@@ -121,9 +121,9 @@ pwsh -NoProfile -File standard/Compliance/Test-ScriptCompliance.ps1 -Path script
 `Unblock-File`; `pitfalls/README.md` says more.
 
 The AD tests need no RSAT and no domain: each test file imports a fake ActiveDirectory module from
-`scripts/ActiveDirectory/tests/Fakes/` before it calls a script. They do not yet check that the
-loaded module is the fake before they run. Expect error text in their output; it comes from tests
-that check how the scripts stop.
+`scripts/ActiveDirectory/tests/Fakes/` before it calls a script, and stops before any test runs
+unless every module named ActiveDirectory in the session was loaded from there. Expect error text
+in their output; it comes from tests that check how the scripts stop.
 
 The standard's tests skip four tests here, because those need files from my private repository.
 They write log files under `C:\ProgramData\Scripts\Logs`.
