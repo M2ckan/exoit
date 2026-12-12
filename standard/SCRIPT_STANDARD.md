@@ -279,12 +279,15 @@ else the current directory.
 # the author's repository (grader in repotools/Compliance): one script, from its root
 pwsh -NoProfile -File repotools/Compliance/Test-ScriptCompliance.ps1 -Path src/Entra/Get-Foo.ps1
 
-# the public repository (grader in standard/Compliance): every published script, from its root
-pwsh -NoProfile -File standard/Compliance/Test-ScriptCompliance.ps1 -Path scripts
+# the public repository (grader in standard/Compliance): one script folder, from its root
+pwsh -NoProfile -File standard/Compliance/Test-ScriptCompliance.ps1 -Path scripts/Utilities
 
 # add -Severity Info to include Info findings, or -CompareBaseline for what changed
 # since the last baseline
-pwsh -NoProfile -File <grader folder>/Test-ScriptCompliance.ps1 -Path scripts -Severity Info
+pwsh -NoProfile -File <grader folder>/Test-ScriptCompliance.ps1 -Path <script or folder> -Severity Info
 ```
+
+Grading the whole `scripts` folder also grades the test and helper files under
+`scripts/ActiveDirectory`, which are not scripts and are reported with errors.
 
 Exit codes: `0` no errors, `1` errors found, `2` the tool itself failed.
