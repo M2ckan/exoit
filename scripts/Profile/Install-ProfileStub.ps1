@@ -15,7 +15,7 @@
     dot-source one file from the git repo, which is the same file on every machine and
     is versioned. All real profile content lives there.
 
-        $PROFILE.CurrentUserAllHosts   ->  #region RepoProfile  (six lines, disposable)
+        $PROFILE.CurrentUserAllHosts   ->  #region RepoProfile  (nine lines, disposable)
         <your repo>\<profile file>          ->  the actual profile, in git
 
     First run on the first machine uses -Adopt: the current profile content is moved
