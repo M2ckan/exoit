@@ -16,8 +16,8 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File .\01-argumentlist-cast.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\01-argumentlist-cast.ps1
 ```
 
-`-ExecutionPolicy Bypass` applies to that one process only, changes nothing on the machine, and does not
-override a policy set by Group Policy. It is there because a Windows client where no scope sets a policy
+`-ExecutionPolicy Bypass` applies to that process and the processes it starts, changes nothing on the
+machine, and does not override a policy set by Group Policy. It is there because a Windows client where no scope sets a policy
 has an effective policy of `Restricted`, which refuses to run any `.ps1` file (Microsoft Learn,
 about_Execution_Policies, "Undefined"); Windows PowerShell 5.1 and PowerShell 7 keep their policies
 separately, so check each with `Get-ExecutionPolicy -List`. If the files came from a downloaded zip they
@@ -111,6 +111,6 @@ object only in Windows PowerShell 5.1. Wrapping a null variable in `@()` is not 
   language mode.
 - 01 and 05 reproduce the parsing and resolution rules in one local process, not in a remote session or
   an actual profile.
-- 06 sets `result` to `null` to stand for a remote block that returned nothing; no remote call is made.
+- 06 sets `$result` to `$null` to stand for a remote block that returned nothing; no remote call is made.
 - These are demonstrations that show wrong code on purpose, so they are outside the script standard's
   grading. The analyzer rules they trip on purpose are suppressed with a stated reason in the file.

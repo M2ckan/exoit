@@ -10,7 +10,8 @@
     $result returned nothing at all. The right form tests the result for null first, keeps
     "checks failed" apart from "no findings", and counts the findings through
     @($Result.Findings | Where-Object { $null -ne $_ }).Count, which gives the right verdict for a
-    null Findings, an empty one, and one or several findings of any type, in every strict mode.
+    null Findings, an empty one, and one or several findings that are an object, a string or a
+    number, in every strict mode.
 
     Strict mode is left off in the repro on purpose: this is the default behaviour. What .Count
     returns was measured with Get-CountTable.ps1, in both engines, for strict mode off, 1.0, 2.0,

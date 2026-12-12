@@ -52,7 +52,7 @@ BeforeDiscovery {
 }
 
 BeforeAll {
-    # Starts a clean child process. -ExecutionPolicy Bypass applies to that one process only, so the
+    # Starts a clean child process. -ExecutionPolicy Bypass applies to that process and the processes it starts, so the
     # tests also run on a machine whose effective policy is Restricted; nothing is changed on the machine.
     function Invoke-ChildEngine {
         param([string]$Exe, [scriptblock]$Script, [object[]]$Arguments = @())
@@ -117,16 +117,23 @@ Describe 'nothing is left in the calling session by <File> in <Engine>' -ForEach
                 $vb = @((Get-Variable).Name) + 'vb'
                 $rounds = foreach ($mode in 'dot-sourced', 'called') {
                     if ($mode -eq 'dot-sourced') { . $s | Out-Null } else { & $s | Out-Null }
+                    # Strict mode is off in this child process and must still be off afterwards.
+                    $nullCount = $null
+                    try { $nullCount = $null.Count } catch { $nullCount = 'throws' }
+                    $undefinedRead = 'ok'
+                    try { $null = $noSuchVariableQq } catch { $undefinedRead = 'throws' }
                     [pscustomobject]@{
                         Mode        = $mode
                         Functions   = @((Get-ChildItem -Path Function:).Name | Where-Object { $_ -notin $fb })
                         Aliases     = @((Get-Alias).Name | Where-Object { $_ -notin $ab })
-                        Variables   = @((Get-Variable).Name | Where-Object { $_ -notin $vb -and $_ -notin 'mode', 'rounds', 'foreach', 'LASTEXITCODE', '_', '?', 'PSItem' })
+                        Variables   = @((Get-Variable).Name | Where-Object { $_ -notin $vb -and $_ -notin 'mode', 'rounds', 'foreach', 'nullCount', 'undefinedRead', 'LASTEXITCODE', '_', '?', 'PSItem' })
                         AliasQq     = (Get-Alias -Name qq).Definition
                         AliasG      = (Get-Alias -Name g).Definition
                         Existing    = (Get-ExistingThing)
                         ExistingVar = $global:ExistingValue
                         UserProfile = ($env:USERPROFILE -eq $up)
+                        NullCount   = $nullCount
+                        Undefined   = $undefinedRead
                     }
                 }
                 ConvertTo-Json -InputObject @($rounds) -Depth 4 -Compress
@@ -151,6 +158,13 @@ Describe 'nothing is left in the calling session by <File> in <Engine>' -ForEach
             $round.Existing | Should -Be 'original' -Because "$($round.Mode): existing function"
             $round.ExistingVar | Should -Be 'original' -Because "$($round.Mode): existing variable"
             $round.UserProfile | Should -BeTrue -Because "$($round.Mode): USERPROFILE restored"
+        }
+    }
+    It 'leaves the caller''s strict mode off' {
+        if ($script:skipReason) { Set-ItResult -Skipped -Because $script:skipReason; return }
+        foreach ($round in $script:rounds) {
+            $round.NullCount | Should -Be 0 -Because "$($round.Mode): `$null.Count is 0 with strict mode off"
+            $round.Undefined | Should -Be 'ok' -Because "$($round.Mode): reading an undefined variable does not throw with strict mode off"
         }
     }
 }

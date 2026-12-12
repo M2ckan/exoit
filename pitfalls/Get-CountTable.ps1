@@ -2,7 +2,7 @@
 
 <#
 .SYNOPSIS
-    Measures what .Count returns for ten expressions under each strict mode, in the engine that runs it.
+    Measures what .Count returns for eight expressions under each strict mode, in the engine that runs it.
 
 .DESCRIPTION
     Support for pitfall 06. For every expression and every mode (strict mode off, 1.0, 2.0, 3.0,
