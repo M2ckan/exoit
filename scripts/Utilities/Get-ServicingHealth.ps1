@@ -76,7 +76,7 @@
     Read-only by design. No -WhatIf needed, and none offered.
 #>
 
-[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console report echoed to the operator while it is also written to the report file; the host display is the intended output')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Host output in three places: the console report, echoed to the operator while it is also written to the report file; the console lines of Write-Log, which also writes them to the log file; and the fatal-error message when no log path exists yet. The host display is the intended output in each')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Generated Infra.Logging block, see the script standard')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'Generated Infra.Logging block, see the script standard')]
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingEmptyCatchBlock', '', Justification = 'Pending file rename operations are optional context; an unreadable value is deliberately skipped so the rest of the triage report still runs')]
