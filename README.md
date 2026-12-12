@@ -44,7 +44,8 @@ run.
   qualify, it stops without changing anything. It leaves out domain controllers, cluster objects and computers with service principal names beyond
   the Windows defaults. In a separate later run, `-Remove` deletes the ones it disabled at least
   `-GraceDays` (default 30) ago. `-ReportOnly` changes nothing. Every changing run writes a
-  before-file first.
+  before-file first. An interrupted disable run leaves the computers it disabled out of the
+  list `-Remove` reads; the help says how to recover.
 - `Remove-ADUserBulk.ps1` deletes the user accounts you list. It skips accounts with a service
   principal name, stops above `-MaxObjects` (default 50), requires the AD Recycle Bin unless you
   pass `-AllowWithoutRecycleBin`, and writes a before-file first.
@@ -56,9 +57,10 @@ Tested: neither script has been run against a directory, only by the tests in `t
 
 - `Detect-AutoTimeZone.ps1` exits 1 when a link in the automatic time zone chain is broken.
   Read-only.
-- `Remediate-AutoTimeZone.ps1` sets service start types and location values under HKLM and
-  starts the Geolocation Service. It sets no time zone and does not overwrite values that a GPO
-  or MDM policy owns.
+- `Remediate-AutoTimeZone.ps1` sets service start types and location values under HKLM, which
+  turns on Windows location services for the device, and starts or restarts the Geolocation
+  Service (`lfsvc`). It sets no time zone and does not overwrite values that a GPO or MDM
+  policy owns.
 
 Tested: the detection script was run locally and exited 1 on a machine with automatic time zone
 off. The remediation was run only with `-WhatIf`. Run interactively in Constrained Language Mode,
@@ -70,17 +72,23 @@ Microsoft.Graph.Authentication)
 - `Get-SmtpClientAuthInventory.ps1` lists what depends on SMTP AUTH before you disable it: the
   organization and per-mailbox settings, Entra sign-ins with client app "Authenticated SMTP" over
   `-Days` (default 30), and apps that hold `SMTP.SendAsApp` or `SMTP.Send`. Read-only.
+  The sign-ins come from Graph v1.0, which by its documentation omits non-interactive sign-ins
+  such as OAuth token renewals (not confirmed by a run). Commercial cloud only.
 
 Tested: checked statically only. It has not been run against a tenant.
 
 **Profile** (`scripts/Profile/`, PowerShell 7, Windows)
 
-- `Install-ProfileStub.ps1` replaces your profile (`$PROFILE.CurrentUserAllHosts`, or
-  `-ProfilePath`) with a short stub that dot-sources one profile file kept in git. It backs up
-  every profile file it writes under `C:\ProgramData\Scripts\State\Install-ProfileStub\`.
+- `Install-ProfileStub.ps1` adds a short stub to your profile (`$PROFILE.CurrentUserAllHosts`, or
+  `-ProfilePath`) that dot-sources one profile file kept in git. What the profile already holds
+  stays and still runs; `-Adopt` moves it into that file and leaves only the stub. The default
+  file (`-RepoProfile`) is `PSProfile/profile.ps1` in this clone, so your shell changes with
+  every `git pull`. It backs up every profile file it writes under
+  `C:\ProgramData\Scripts\State\Install-ProfileStub\`.
 - `PSProfile/Search.ps1` defines `g`, `fs` and `s`: jump to a folder, find a script, search code.
   It sets them globally with `-Force`, replacing aliases of the same name.
-  It writes a cache under `%LOCALAPPDATA%\DevSearch\`.
+  When PSReadLine and fzf are present, it rebinds Ctrl+T and Ctrl+R (replacing the reverse
+  history search) to PSFzf. It writes a cache under `%LOCALAPPDATA%\DevSearch\`.
 - `PSProfile/profile.ps1` is an example profile that loads `Search.ps1`.
 
 Tested: the installer was run only with `-WhatIf` against a scratch profile file. `Search.ps1` was
@@ -88,15 +96,19 @@ loaded in a `pwsh -NoProfile` session.
 
 ## Before you run anything
 
-Four scripts change things: `Remove-StaleADComputers.ps1` disables and deletes computer accounts,
-`Remove-ADUserBulk.ps1` deletes user accounts, `Remediate-AutoTimeZone.ps1` writes to HKLM and
-starts a service, and `Install-ProfileStub.ps1` rewrites your profile. So do three tools:
+Five scripts change things: `Remove-StaleADComputers.ps1` disables and deletes computer accounts,
+`Remove-ADUserBulk.ps1` deletes user accounts, `Remediate-AutoTimeZone.ps1` turns on location
+services in HKLM and starts or restarts a service, `Install-ProfileStub.ps1` rewrites your profile,
+and `screensaver/AcidFlow/Install-AcidFlow.ps1` copies the screensaver to `%LOCALAPPDATA%\AcidFlow`
+and sets it, with its idle timeout (default 600 seconds), under `HKCU\Control Panel\Desktop`.
+So do three tools:
 `standard/Compliance/Update-EmbeddedLogging.ps1` rewrites scripts in place (with no `-Path` here it
 inserts the logging block into `tools/Install-Guard.ps1`), `standard/Compliance/Set-ScriptDeclaration.ps1`
 edits the scripts its CSV lists, and `tools/Install-Guard.ps1` changes git configuration and hooks.
-All seven support `-WhatIf`. The two AD scripts have `ConfirmImpact = 'High'`, so each change
-prompts unless you pass `-Confirm:$false`. `Search.ps1` has no `-WhatIf`; it changes the session
-that loads it. The read-only scripts have no `-WhatIf` either; they still write logs and reports.
+All eight support `-WhatIf`. The two AD scripts have `ConfirmImpact = 'High'`, so each change
+prompts unless you pass `-Confirm:$false`. `Search.ps1` changes the session that loads it; of its
+commands only `Update-ScriptIndex`, which rebuilds the cache, takes `-WhatIf`. The read-only
+scripts have no `-WhatIf`; they still write logs and reports.
 
 ## Run the checks yourself
 
@@ -180,7 +192,7 @@ scanner's help).
 
 ```powershell
 .\tools\Install-Guard.ps1 -Repository C:\path\to\your\repo -DenylistPath C:\path\to\Denylist.psd1 -WhatIf
-.\tools\Test-PublicSafety.ps1 -Path .\scripts -DenylistPath C:\path\to\Denylist.psd1
+.\tools\Test-PublicSafety.ps1 -Path C:\path\to\your\repo -DenylistPath C:\path\to\Denylist.psd1
 ```
 
 ## Licence
