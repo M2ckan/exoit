@@ -367,7 +367,7 @@ try {
 
         if ($sp.PSObject.Properties.Name -contains 'RepairContentServerSource') {
             switch ([int]$sp.RepairContentServerSource) {
-                1 { Add-Finding 'RepairContentServerSource = 1 (WSUS only). WSUS does not host repair payload - DISM /RestoreHealth and any CU needing payload WILL fail with 0x800F081F. This is almost certainly your prod/test vs dev difference.' }
+                1 { Add-Finding 'RepairContentServerSource = 1 (WSUS only). WSUS does not host repair payload - DISM /RestoreHealth and any CU needing payload WILL fail with 0x800F081F. If a working host does not have this value, compare this setting first.' }
                 2 { Add-Line   '  -> 2 = Windows Update. Repair payload can be fetched from MU.' }
                 0 { Add-Finding 'RepairContentServerSource = 0. Repair from Windows Update is disabled; only LocalSourcePath will be used.' }
             }
