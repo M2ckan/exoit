@@ -1,3 +1,5 @@
+#Requires -Modules @{ ModuleName = 'Pester'; ModuleVersion = '5.0.0' }
+
 BeforeAll {
     # Private layout: tests/ActiveDirectory beside src/. Public layout: a tests folder inside the script folder.
     $scriptCandidates = @(
@@ -17,6 +19,15 @@ BeforeAll {
     $script:savedModulePath = $env:PSModulePath
     $env:PSModulePath = (Join-Path $PSScriptRoot 'Fakes') + [System.IO.Path]::PathSeparator + $env:PSModulePath
     Import-Module (Join-Path $PSScriptRoot 'Fakes\ActiveDirectory\ActiveDirectory.psd1') -Force
+
+    # The script deletes directory objects. Stop before any test runs unless the only module
+    # named ActiveDirectory in the session is the fake under Fakes\, never the real RSAT module.
+    $fakeRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'Fakes')).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+    $adModules = @(Get-Module -Name ActiveDirectory -All)
+    $notFake = @($adModules | Where-Object { -not [System.IO.Path]::GetFullPath($_.Path).StartsWith($fakeRoot, [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($adModules.Count -eq 0 -or $notFake.Count -gt 0) {
+        throw ('Stopped before any test: the ActiveDirectory module in this session is not only the fake under {0}. Loaded: {1}' -f $fakeRoot, ((@($adModules | ForEach-Object { $_.Path }) -join '; ')))
+    }
 
     function New-FakeComputer {
         param([hashtable]$Values)
