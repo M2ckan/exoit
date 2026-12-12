@@ -76,8 +76,10 @@
     logs with Microsoft Graph". This limit follows from the documentation and has not been
     confirmed by a run.
 
-    The check for an existing Exchange Online session matches the commercial cloud
-    endpoint only; in a sovereign cloud the script reconnects.
+    Commercial cloud only. The check for an existing Exchange Online session matches the
+    commercial endpoint, the Exchange reconnect passes no environment name, and the Graph
+    requests go to the commercial endpoint (graph.microsoft.com), so the script is not
+    suitable for sovereign clouds as written.
 #>
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console echo of the log line and the fatal-error fallback when logging itself failed; the host display is the intended output')]
