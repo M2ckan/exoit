@@ -80,7 +80,7 @@
     Compares a known bad device against a known good device at the same site.
 
 .EXAMPLE
-    Get-ADComputer -Filter "Name -like 'PC-*'" | .\Get-TimeZoneDiagnostic.ps1 -ExpectedTimeZoneId 'W. Europe Standard Time' -ExportPath 'C:\Temp\TimeZoneDiagnostic.csv'
+    Get-ADComputer -Filter "Name -like 'PC-*'" | .\Get-TimeZoneDiagnostic.ps1 -ExpectedTimeZoneId 'W. Europe Standard Time' -ExportPath 'C:\ProgramData\Scripts\Exports\Get-TimeZoneDiagnostic\TimeZoneDiagnostic.csv'
 
     Pipes a whole naming prefix through the diagnostic and exports the result.
 
