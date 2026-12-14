@@ -73,5 +73,5 @@ One key sequence is not in the hint. The source says where it was forged.
 
 The host source, the HTML and the scripts are MIT, see `LICENSE` in the repository root. The three files in
 `src\lib\` are Microsoft's, unchanged from the NuGet package `Microsoft.Web.WebView2` 1.0.3856.49, and the
-build embeds them in `AcidFlow.scr`. Microsoft's licence for them is at
-<https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3856.49/License>.
+build embeds them in `AcidFlow.scr`. Microsoft's licence for them is
+`src\lib\LICENSE-WebView2.txt`, the package's `LICENSE.txt` unchanged.
