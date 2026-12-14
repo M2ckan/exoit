@@ -150,6 +150,10 @@ you pass `-LogRoot`, `-ExportRoot` and `-ReportRoot`. Exit code 1 means errors, 
 when the last log line says "Completed successfully." Without `-Path` it grades only `tools/` in
 this repository; for `-Path scripts`, see "Grading a script" in the standard.
 
+`-Path scripts` also grades the three test files under `scripts/ActiveDirectory` (the two
+`.Tests.ps1` files and `TestHelpers.ps1`). They are not written to the standard, so that run ends
+with 15 errors and 3 warnings, all in those three files. The scripts themselves pass; to see that, grade them one at a time.
+
 ## The standard
 
 `standard/SCRIPT_STANDARD.md` defines three cumulative levels (0, 1, 2), the declarations every
