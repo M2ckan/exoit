@@ -50,12 +50,12 @@ function Get-Level1Rule {
 
                 if ($standalone -and -not $block.Present) {
                     return 'Declared Standalone: Yes but carries no #region Infra.Logging block. ' +
-                           'Run repotools/Compliance/Update-EmbeddedLogging.ps1.'
+                           'Run Update-EmbeddedLogging.ps1 (beside Test-ScriptCompliance.ps1).'
                 }
                 if (-not $standalone -and $block.Present) {
                     return 'Declared Standalone: No but carries a #region Infra.Logging block. ' +
                            'Either change the declaration or remove the block and dot-source ' +
-                           'src/Utilities/Common/Logging.ps1.'
+                           'your shared logging file.'
                 }
                 if ($block.Present -and $block.RecordedHash -ne $block.ActualHash) {
                     return "Generated block was hand-edited: recorded sha256 " +
@@ -102,7 +102,7 @@ function Get-Level1Rule {
                 if (-not $block.Present) { return }
 
                 $contract = Get-LoggingContract
-                $fix = 'Regenerate with repotools/Compliance/Update-EmbeddedLogging.ps1 -Path <script>.'
+                $fix = 'Regenerate with Update-EmbeddedLogging.ps1 -Path <script> (beside Test-ScriptCompliance.ps1).'
 
                 if ($block.Version -ne $contract.Version) {
                     return "Carries Infra.Logging $($block.Version); current contract is $($contract.Version). $fix"
