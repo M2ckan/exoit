@@ -69,6 +69,21 @@ One key sequence is not in the hint. The source says where it was forged.
 * A screen saver enforced by GPO/Intune under `HKCU\Software\Policies` overrides the per-user registration.
 * The current `.scr` (1.3.4) was built on Windows with `src\build.ps1` (csc.exe from .NET Framework 4.8).
 
+## Checking the file
+
+SHA-256 of the published `AcidFlow.scr` (1.3.4):
+
+```text
+7FBA7ACC2C2BAC9F185C9B4BE6986D5A7775D44CA39DE6BA1349922A48B10712
+```
+
+```powershell
+(Get-FileHash .\AcidFlow.scr -Algorithm SHA256).Hash
+```
+
+The hash is for the file in this repository. The build is not set up to be reproducible, so do not expect the
+same hash from a build of your own from `src\`. The file is not signed.
+
 ## Licence
 
 The host source, the HTML and the scripts are MIT, see `LICENSE` in the repository root. The three files in
