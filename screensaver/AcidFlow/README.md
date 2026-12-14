@@ -17,7 +17,7 @@ Windows `.scr` host that wraps it in WebView2.
 | `settings.json` | Documented settings template. The host writes it to `%LOCALAPPDATA%\AcidFlow\settings.json` on first run. |
 | `Install-AcidFlow.ps1` | Per-user install/uninstall, no admin needed. `-WhatIf` supported. |
 | `src\AcidFlowSaver.cs` | Host source. `build.ps1` (csc.exe from .NET Framework) or `build.sh` (Mono mcs). |
-| `src\lib\` | WebView2 SDK assemblies (1.0.x, net462) + native loader, embedded at build time. |
+| `src\lib\` | WebView2 SDK assemblies (1.0.3856.49, net462) + native loader, embedded at build time. |
 
 ## Install
 
@@ -68,3 +68,10 @@ One key sequence is not in the hint. The source says where it was forged.
 * If Windows starts the screensaver on the secure (Winlogon) desktop, i.e. the machine is already locked, WebView2 may refuse to start. The host then exits cleanly and logs to `%LOCALAPPDATA%\AcidFlow\AcidFlow.log`; Windows simply shows the lock screen.
 * A screen saver enforced by GPO/Intune under `HKCU\Software\Policies` overrides the per-user registration.
 * The current `.scr` (1.3.4) was built on Windows with `src\build.ps1` (csc.exe from .NET Framework 4.8).
+
+## Licence
+
+The host source, the HTML and the scripts are MIT, see `LICENSE` in the repository root. The three files in
+`src\lib\` are Microsoft's, unchanged from the NuGet package `Microsoft.Web.WebView2` 1.0.3856.49, and the
+build embeds them in `AcidFlow.scr`. Microsoft's licence for them is at
+<https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3856.49/License>.
