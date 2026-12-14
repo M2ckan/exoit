@@ -127,7 +127,7 @@
     limit and decides.
 
 .EXAMPLE
-    .\Test-PublicSafety.ps1 -Path .\scripts
+    .\Test-PublicSafety.ps1 -Path C:\path\to\your\repo
 
 .EXAMPLE
     .\Test-PublicSafety.ps1 -Range origin/main..HEAD
