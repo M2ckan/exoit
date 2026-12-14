@@ -196,4 +196,10 @@ scanner's help).
 
 ## Licence
 
-MIT. See `LICENSE`.
+MIT for the code in this repository. See `LICENSE`.
+
+Three files are not mine and not under MIT: `Microsoft.Web.WebView2.Core.dll`,
+`Microsoft.Web.WebView2.WinForms.dll` and `WebView2Loader.dll` in `screensaver/AcidFlow/src/lib`.
+They are Microsoft's, unchanged from the NuGet package `Microsoft.Web.WebView2` 1.0.3856.49, and
+are embedded in `AcidFlow.scr`. Microsoft's licence for them is at
+<https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3856.49/License>.
