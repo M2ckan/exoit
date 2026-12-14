@@ -150,7 +150,9 @@ The tool reports at `Warning` and above by default.
 
 ## Exemptions
 
-- `support/` and `projects/` are graded against level 0 only
+- `support/` and `projects/` are outside the grader's default paths (`src`, `tools`, `repotools`).
+  They have no exemption of their own: a script there that is passed with `-Path` is graded
+  against the level it declares, like any other
 - `apps/**/PSAppDeployToolkit/` and `apps/**/AppDeployToolkit/` are third-party code and
   excluded entirely
 - `**/.claude/**`, `_to_delete/**` and `Compliance/Templates/**` are excluded
