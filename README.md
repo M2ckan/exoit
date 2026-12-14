@@ -203,3 +203,4 @@ Three files are not mine and not under MIT: `Microsoft.Web.WebView2.Core.dll`,
 They are Microsoft's, unchanged from the NuGet package `Microsoft.Web.WebView2` 1.0.3856.49, and
 are embedded in `AcidFlow.scr`. Microsoft's licence for them is
 `LICENSE-WebView2.txt` in the same folder, the package's `LICENSE.txt` unchanged.
+Its third-party notices are `NOTICE-WebView2.txt` beside it, the package's `NOTICE.txt` unchanged.
