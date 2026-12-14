@@ -75,3 +75,4 @@ The host source, the HTML and the scripts are MIT, see `LICENSE` in the reposito
 `src\lib\` are Microsoft's, unchanged from the NuGet package `Microsoft.Web.WebView2` 1.0.3856.49, and the
 build embeds them in `AcidFlow.scr`. Microsoft's licence for them is
 `src\lib\LICENSE-WebView2.txt`, the package's `LICENSE.txt` unchanged.
+Its third-party notices are `src\lib\NOTICE-WebView2.txt`, the package's `NOTICE.txt` unchanged.
