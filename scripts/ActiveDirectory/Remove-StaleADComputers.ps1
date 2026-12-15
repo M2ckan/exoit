@@ -117,14 +117,14 @@
 
     State file: C:\ProgramData\Scripts\State\Remove-StaleADComputers\disabled-computers.json
 
-    Disable mode writes the state file once, after the last computer. A run that stops
-    part-way (Ctrl+C at a confirmation prompt, a closed window) records none of the
-    computers it already disabled: they stay disabled, they are in that run's before-file,
-    and a later -Remove run does not delete them. After such a run, restore the before-file
-    with the rollback command from the run's log, then run again.
+    Disable mode writes the state file after each computer it disables. A run that stops
+    part-way (Ctrl+C at a confirmation prompt, a closed window) has recorded the computers
+    it finished, and a later -Remove run deletes them after the grace period like any other.
 
-    When the disable succeeds but the description write fails, the log says "Failed to
-    disable" although the computer is disabled, and it is not recorded in the state file.
+    When the disable succeeds but the description write or the state file write fails, the
+    log says "Failed to disable" although the computer is disabled, and it is not recorded
+    in the state file: a later -Remove run does not delete it. It is in that run's
+    before-file.
 
     The date the log names for the -Remove run is 30 days ahead, the default -GraceDays,
     whatever -GraceDays the later removal run uses.
@@ -738,6 +738,9 @@ try {
                         LastLogonDate       = $lastLogon
                         BeforeFile          = $beforeFile
                     })
+                    # Written per computer, not once after the loop: a run that is stopped
+                    # part-way must not lose the computers it already disabled.
+                    Write-StateFile -Path $stateFile -Entries $state.ToArray()
                     Write-Log "  [OK] Disabled: $($computer.Name)" -Level Success
                     $disabledCount++
                 }
@@ -749,7 +752,6 @@ try {
         }
 
         if ($disabledCount -gt 0) {
-            Write-StateFile -Path $stateFile -Entries $state.ToArray()
             Write-Log "State file updated: $stateFile ($($state.Count) tracked). Run -Remove after $((Get-Date).AddDays(30).ToString('yyyy-MM-dd')) to delete them."
         }
 
