@@ -85,7 +85,9 @@ Tested: checked statically only. It has not been run against a tenant.
   `-ProfilePath`) that dot-sources one profile file kept in git. What the profile already holds
   stays and still runs; `-Adopt` moves it into that file and leaves only the stub. The default
   file (`-RepoProfile`) is `PSProfile/profile.ps1` in this clone, so your shell changes with
-  every `git pull`. It backs up every profile file it writes under
+  every `git pull`. That file already exists in a clone, so `-Adopt` stops there rather than
+  overwrite it: to move your own profile into git, point `-RepoProfile` at a file in a repository
+  of your own. It backs up every profile file it writes under
   `C:\ProgramData\Scripts\State\Install-ProfileStub\`.
 - `PSProfile/Search.ps1` defines `g`, `fs` and `s`: jump to a folder, find a script, search code.
   It sets them globally with `-Force`, replacing aliases of the same name.
