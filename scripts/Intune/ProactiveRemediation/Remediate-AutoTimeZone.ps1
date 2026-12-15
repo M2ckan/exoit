@@ -14,7 +14,8 @@
         HKLM\...\Sensor\Overrides\{BFA794E4-...}\SensorPermissionState               = 1
         HKLM\...\CapabilityAccessManager\ConsentStore\location\Value                 = Allow
 
-    It then starts the Geolocation Service so the change takes effect without a reboot.
+    It then starts the Geolocation Service if it is stopped, or restarts it if it is running
+    and a setting needed a change, so the change takes effect without a reboot.
 
     Deliberately NOT done here:
 
@@ -52,7 +53,7 @@
     Standalone: Yes
     Changes:    Sets the tzautoupdate and lfsvc start types, the location master switch, the
                 location sensor override and the location consent store in HKLM, then starts
-                or restarts the Geolocation Service (lfsvc)
+                the Geolocation Service (lfsvc), or restarts it when a setting was changed
     Requires:   Intune remediation, system context, 64-bit PowerShell
 
     Output: Intune reads the exit code and stdout, so stdout stays one line, the messages
@@ -314,6 +315,9 @@ function Set-RequiredRegistryValue {
         return $false
     }
 
+    # Counted before the prompt, so a -WhatIf run still shows the restart it would lead to.
+    $script:PendingChanges++
+
     if ($PSCmdlet.ShouldProcess($Path, "Set $Name to $Value")) {
         if (-not (Test-Path -Path $Path)) {
             New-Item -Path $Path -Force | Out-Null
@@ -327,6 +331,7 @@ function Set-RequiredRegistryValue {
 }
 
 $changes = 0
+$script:PendingChanges = 0
 $blockers = New-Object System.Collections.Generic.List[string]
 
 $paths = $null
@@ -378,10 +383,15 @@ try {
             -Description 'Set time zone automatically') { $changes++ }
 
     # --- Start the Geolocation Service so the change applies without a reboot ----------
+    # A running service is restarted only when a setting needed a change. A device that a
+    # policy keeps failing detection would otherwise have the service restarted on every run.
     $lfsvcService = Get-Service -Name 'lfsvc' -ErrorAction SilentlyContinue
     if ($lfsvcService) {
         if ($lfsvcService.Status -eq 'Running') {
-            if ($PSCmdlet.ShouldProcess('lfsvc', 'Restart service')) {
+            if ($script:PendingChanges -eq 0) {
+                Add-ResultMessage 'Geolocation Service left running: no setting needed a change'
+            }
+            elseif ($PSCmdlet.ShouldProcess('lfsvc', 'Restart service')) {
                 try {
                     Restart-Service -Name 'lfsvc' -Force -ErrorAction Stop
                     Add-ResultMessage 'Restarted the Geolocation Service'
