@@ -44,11 +44,13 @@ run.
   qualify, it stops without changing anything. It leaves out domain controllers, cluster objects and computers with service principal names beyond
   the Windows defaults. In a separate later run, `-Remove` deletes the ones it disabled at least
   `-GraceDays` (default 30) ago. `-ReportOnly` changes nothing. Every changing run writes a
-  before-file first. An interrupted disable run leaves the computers it disabled out of the
-  list `-Remove` reads; the help says how to recover.
+  before-file first. The list `-Remove` reads is written after each computer, so an interrupted
+  disable run keeps the ones it finished.
 - `Remove-ADUserBulk.ps1` deletes the user accounts you list. It skips accounts with a service
-  principal name, stops above `-MaxObjects` (default 50), requires the AD Recycle Bin unless you
-  pass `-AllowWithoutRecycleBin`, and writes a before-file first.
+  principal name and accounts with `adminCount = 1` (members and former members of the protected
+  groups), stops above `-MaxObjects` (default 50), requires the AD Recycle Bin unless you
+  pass `-AllowWithoutRecycleBin`, and writes a before-file first. The `adminCount` skip does not
+  see other powerful groups such as DnsAdmins; the help lists its limits.
 
 Tested: neither script has been run against a directory, only by the tests in `tests/` (see below).
 `TestHelpers.ps1` is a helper for those tests, not a script.
