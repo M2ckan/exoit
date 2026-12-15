@@ -22,9 +22,13 @@
       - No time zone is set. Pinning a zone would defeat the purpose and strand travelling
         users on the site zone. The device is expected to resolve its own zone once the
         chain is intact.
-      - GPO and MDM values are never overwritten. A local write loses to the owning policy
-        on the next refresh and produces a device that flips back and forth. Those are
-        reported and must be fixed in the policy that sets them.
+      - Nothing is written under the policy keys. The GPO and MDM location policies are
+        read, the ones that block are reported, and the script exits 1: a local write
+        there loses to the owning policy and produces a device that flips back and forth.
+        Fix them in the policy that sets them.
+      - Whether a policy owns one of the five values above is not checked. A service start
+        type set by a GPO (Security Settings > System Services) is overwritten here, and
+        the policy sets it back when it is next applied.
       - SeTimeZonePrivilege is not modified. Correct it in the GPO or security baseline
         that defines "Change the time zone", it must include LOCAL SERVICE.
 
