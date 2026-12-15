@@ -118,6 +118,28 @@ Describe 'Remove-ADUserBulk' {
             $saved[0].ObjectGUID | Should -Not -BeNullOrEmpty
         }
 
+        It 'skips an account with adminCount 1 and keeps it out of the before-file' {
+            $root = Join-Path $TestDrive 'whatif-protected'
+            $global:adUsers += New-FakeUser @{ SamAccountName = 'adm-jane'; DisplayName = 'Jane Doe (admin)'; DistinguishedName = 'CN=adm-jane,OU=Admins,DC=contoso,DC=com'; adminCount = 1 }
+            { Invoke-Script -Root $root -Arguments @('-UserName', 'jdoe', 'adm-jane', '-WhatIf') } | Should -Not -Throw
+
+            $global:adCalls.Count | Should -Be 0
+            $log = Get-LogContent -Root $root
+            $log | Should -Match '\[PROTECTED\] adm-jane has adminCount = 1.*Skipped'
+            $log | Should -Match '1 account\(s\) skipped as protected'
+
+            $before = Get-ChildItem -Path $root -Recurse -Filter 'Users_before_*.json' | Select-Object -First 1
+            $saved = @(Get-Content -Path $before.FullName -Raw | ConvertFrom-Json)
+            @($saved.SamAccountName) | Should -Be @('jdoe')
+        }
+
+        It 'does not treat adminCount 0 as protected' {
+            $root = Join-Path $TestDrive 'whatif-admincount0'
+            $global:adUsers += New-FakeUser @{ SamAccountName = 'former'; DistinguishedName = 'CN=former,OU=Users,DC=contoso,DC=com'; adminCount = 0 }
+            { Invoke-Script -Root $root -Arguments @('-UserName', 'former', '-WhatIf') } | Should -Not -Throw
+            (Get-LogContent -Root $root) | Should -Not -Match '\[PROTECTED\]'
+        }
+
         It 'reads the user list from a CSV' {
             $root = Join-Path $TestDrive 'csv'
             $csv = Join-Path $TestDrive 'users.csv'
@@ -161,6 +183,16 @@ Describe 'Remove-ADUserBulk' {
             $log = Get-LogContent -Root $root
             $log | Should -Match "Rollback: Restore-ADObject -Identity '[0-9a-f-]{36}'"
             $log | Should -Match 'Skipped \(SPN target\): 1'
+        }
+
+        It 'never removes an account with adminCount 1 and counts it in the summary' {
+            $root = Join-Path $TestDrive 'live-protected'
+            $global:adUsers += New-FakeUser @{ SamAccountName = 'adm-jane'; DisplayName = 'Jane Doe (admin)'; DistinguishedName = 'CN=adm-jane,OU=Admins,DC=contoso,DC=com'; adminCount = 1 }
+            { Invoke-Script -Root $root -Arguments @('-UserName', 'adm-jane', 'jdoe', '-Confirm:$false') } | Should -Not -Throw
+            @($global:adCalls) | Should -Be @('Remove-ADUser:CN=Jane Doe,OU=Users,DC=contoso,DC=com')
+            $log = Get-LogContent -Root $root
+            $log | Should -Match 'Skipped \(protected, adminCount = 1\): 1'
+            $log | Should -Not -Match 'All operations completed successfully'
         }
     }
 }
