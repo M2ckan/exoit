@@ -195,6 +195,30 @@ Describe 'Remove-StaleADComputers' {
             { [datetime]::Parse($state[0].DisabledOn) } | Should -Not -Throw
         }
 
+        It 'has every disabled computer in the state file before it starts on the next' {
+            # A run that is stopped part-way must not lose the computers it already disabled.
+            # The mock reads the state file each time a disable begins.
+            $root = Join-Path $TestDrive 'live-each'
+            $global:adComputers = @(1..3 | ForEach-Object { New-FakeComputer @{ Name = "PC-00$_"; DistinguishedName = "CN=PC-00$_,OU=Workstations,DC=contoso,DC=com" } })
+            $global:adStateFile = Join-Path $root 'Remove-StaleADComputers\disabled-computers.json'
+            $global:adTrackedAtDisable = @()
+            Mock Disable-ADAccount {
+                $tracked = if (Test-Path -LiteralPath $global:adStateFile) {
+                    @(Get-Content -LiteralPath $global:adStateFile -Raw | ConvertFrom-Json).Count
+                } else { 0 }
+                $global:adTrackedAtDisable += $tracked
+            }
+
+            try {
+                { Invoke-Script -Root $root -Arguments @('-Confirm:$false') } | Should -Not -Throw
+                @($global:adTrackedAtDisable) | Should -Be @(0, 1, 2)
+                @(Get-Content -LiteralPath $global:adStateFile -Raw | ConvertFrom-Json).Count | Should -Be 3
+            }
+            finally {
+                Remove-Item -Path Variable:\global:adStateFile, Variable:\global:adTrackedAtDisable -ErrorAction SilentlyContinue
+            }
+        }
+
         It 'stops before any change when the candidates exceed -MaxObjects' {
             $root = Join-Path $TestDrive 'cap'
             $global:adComputers = @(1..3 | ForEach-Object { New-FakeComputer @{ Name = "PC-00$_"; DistinguishedName = "CN=PC-00$_,OU=Workstations,DC=contoso,DC=com" } })
