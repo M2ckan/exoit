@@ -60,8 +60,8 @@ Tested: neither script has been run against a directory, only by the tests in `t
 - `Detect-AutoTimeZone.ps1` exits 1 when a link in the automatic time zone chain is broken.
   Read-only.
 - `Remediate-AutoTimeZone.ps1` sets service start types and location values under HKLM, which
-  turns on Windows location services for the device, and starts or restarts the Geolocation
-  Service (`lfsvc`). It sets no time zone and does not overwrite values that a GPO or MDM
+  turns on Windows location services for the device. It starts the Geolocation Service (`lfsvc`)
+  if it is stopped, and restarts it only when a setting needed a change. It sets no time zone and does not overwrite values that a GPO or MDM
   policy owns.
 
 Tested: the detection script was run locally and exited 1 on a machine with automatic time zone
