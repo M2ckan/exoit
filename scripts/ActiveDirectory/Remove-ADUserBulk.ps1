@@ -15,12 +15,17 @@
       2. Accounts carrying a ServicePrincipalName are skipped and reported: they are
          Kerberos targets that never sign in themselves, so verify DC event 4769 (service
          tickets issued) by hand before removing one.
-      3. The AD Recycle Bin must be enabled, because Restore-ADObject is the rollback.
+      3. Accounts with adminCount = 1 are skipped and reported. Active Directory sets
+         that value on direct and nested members of the protected groups (Domain Admins,
+         Enterprise Admins, Schema Admins, Administrators, the operator groups and others)
+         and on Administrator and krbtgt. There is no switch to override the skip: remove
+         such an account by hand. See Limits in the notes.
+      4. The AD Recycle Bin must be enabled, because Restore-ADObject is the rollback.
          -AllowWithoutRecycleBin proceeds anyway, accepting that rollback then means
          recreating the account.
-      4. More than -MaxObjects accounts (default 50) stops the run before any change.
+      5. More than -MaxObjects accounts (default 50) stops the run before any change.
          -Force does not bypass the cap; it only skips the typed DELETE confirmation.
-      5. The full user objects are written to a timestamped before-file (JSON), and the
+      6. The full user objects are written to a timestamped before-file (JSON), and the
          log states the rollback command that restores from it.
 
     A summary grouped by department, and the number of enabled accounts about to be
@@ -87,6 +92,13 @@
     Requires the ActiveDirectory module (RSAT) and rights to delete the user objects.
     Standalone because it runs on a domain controller or management server where this
     repository is absent.
+
+    Limits of the adminCount skip:
+    - The value stays 1 after the account leaves the protected group, so a former
+      administrator is skipped too.
+    - It says nothing about groups that give power without being protected (DnsAdmins,
+      Group Policy Creator Owners, your own tier 0 groups) or about delegated rights.
+      Read the list before you run it.
 
     CSV format:
     UserName
@@ -405,6 +417,7 @@ try {
     Write-Log 'Validating user accounts...'
     $validUsers = [System.Collections.Generic.List[object]]::new()
     $spnUsers   = [System.Collections.Generic.List[object]]::new()
+    $protectedUsers = [System.Collections.Generic.List[object]]::new()
     $notFound   = [System.Collections.Generic.List[string]]::new()
 
     foreach ($name in $users) {
@@ -425,6 +438,14 @@ try {
             continue
         }
 
+        # adminCount = 1: the account is, or once was, a member of a protected group
+        # (Domain Admins, Administrators, the operator groups) or is krbtgt.
+        if ((Get-ADValue -Object $adUser -Name 'adminCount') -eq 1) {
+            Write-Log "  [PROTECTED] $name has adminCount = 1: it is or was a member of a protected group. Remove it by hand if that is intended. Skipped." -Level Warning
+            $protectedUsers.Add($adUser)
+            continue
+        }
+
         $validUsers.Add($adUser)
         Write-Log ('  Found: {0} ({1}, Dept: {2}, LastLogon: {3}, Enabled: {4})' -f $name,
             (Get-ADValue -Object $adUser -Name 'DisplayName'), (Get-ADValue -Object $adUser -Name 'Department'),
@@ -436,6 +457,9 @@ try {
     }
     if ($spnUsers.Count -gt 0) {
         Write-Log "Warning: $($spnUsers.Count) account(s) skipped as SPN targets" -Level Warning
+    }
+    if ($protectedUsers.Count -gt 0) {
+        Write-Log "Warning: $($protectedUsers.Count) account(s) skipped as protected (adminCount = 1)" -Level Warning
     }
 
     if ($validUsers.Count -eq 0) {
@@ -530,11 +554,12 @@ try {
     Write-Log "Successfully removed: $successCount" -Level Success
     Write-Log "Failed: $failCount" -Level $(if ($failCount -gt 0) { 'Error' } else { 'Info' })
     Write-Log "Skipped (SPN target): $($spnUsers.Count)" -Level $(if ($spnUsers.Count -gt 0) { 'Warning' } else { 'Info' })
+    Write-Log "Skipped (protected, adminCount = 1): $($protectedUsers.Count)" -Level $(if ($protectedUsers.Count -gt 0) { 'Warning' } else { 'Info' })
     Write-Log "Not found: $($notFound.Count)" -Level $(if ($notFound.Count -gt 0) { 'Warning' } else { 'Info' })
     Write-Log "Before-file: $beforeFile"
     Write-Log '======================================='
 
-    if ($failCount -eq 0 -and $notFound.Count -eq 0 -and $spnUsers.Count -eq 0) {
+    if ($failCount -eq 0 -and $notFound.Count -eq 0 -and $spnUsers.Count -eq 0 -and $protectedUsers.Count -eq 0) {
         Write-Log 'All operations completed successfully!' -Level Success
     }
     elseif ($successCount -gt 0) {
