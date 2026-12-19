@@ -384,9 +384,12 @@ try {
         -BaselinePath $baselinePath -CompareBaseline:$CompareBaseline -UpdateBaseline:$UpdateBaseline
 
     Write-Log "Report written to $csvPath"
-    Write-Log 'Completed successfully.' -Level Success
+    if ($summary.ErrorCount -gt 0) {
+        Write-Log ('Completed with {0} error(s), exit code 1.' -f $summary.ErrorCount) -Level Error
+        exit 1
+    }
 
-    if ($summary.ErrorCount -gt 0) { exit 1 }
+    Write-Log 'Completed successfully.' -Level Success
     exit 0
 }
 catch {
