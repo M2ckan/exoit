@@ -152,8 +152,8 @@ Four of the standard's tests skip here; they need files from my private reposito
 They write log files under `C:\ProgramData\Scripts\Logs`.
 
 The grader writes a log and a CSV report (`compliance.csv`) under `C:\ProgramData\Scripts` unless
-you pass `-LogRoot`, `-ExportRoot` and `-ReportRoot`. Exit code 1 means errors, even
-when the last log line says "Completed successfully." Without `-Path` it grades only `tools/` in
+you pass `-LogRoot`, `-ExportRoot` and `-ReportRoot`. Exit code 1 means errors, and
+the last log line then says how many. Without `-Path` it grades only `tools/` in
 this repository; for `-Path scripts`, see "Grading a script" in the standard.
 
 `-Path scripts` also grades the three test files under `scripts/ActiveDirectory` (the two
